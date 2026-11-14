@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
+import type { Prisma } from "@/generated/prisma/client";
 import { assertPermission } from "@/lib/auth/current-user";
 import { driveMatrix, haversineMeters } from "@/lib/google/routes";
 import { appConfig } from "@/lib/app-config";
@@ -17,17 +18,44 @@ import {
   toDDM,
   townFromAddress,
 } from "@/lib/format";
-import { renderTemplate, type TemplateContext } from "@/lib/medplan/template";
-import { DEFAULT_MEDPLAN_TEMPLATE, MEDPLAN_TEMPLATE_KEY } from "@/lib/medplan/default-template";
+import type { TemplateContext } from "@/lib/medplan/template";
+import { loadTemplate, renderWithFallback } from "@/lib/medplan/load-template";
+import {
+  HOSPITAL_SLUG,
+  NONE,
+  TRAUMA_SLUG,
+  buildPicker,
+  facilityRows,
+  parseChoices,
+  parseSnapshot,
+  type Candidate,
+  type FacilityChoices,
+  type PickerCategory,
+  type PlanSnapshot,
+} from "@/lib/medplan/plan";
 
-export type GenerateResult = { ok: true; content: string } | { ok: false; error: string };
+export type GenerateResult =
+  | { ok: true; content: string; picker: PickerCategory[] }
+  | { ok: false; error: string };
+
+/** Final note text: snapshot context + picked facilities, through the current template. */
+async function render(snapshot: PlanSnapshot, choices: FacilityChoices) {
+  const { template, version } = await loadTemplate();
+  const context = {
+    ...snapshot.context,
+    facilities: facilityRows(snapshot, choices),
+    generatedAt: `${formatDateTime(new Date())} ${timezoneShort()}`,
+  };
+  return { content: renderWithFallback(template, context), templateVersion: version };
+}
 
 /**
- * Build the med plan: for each facility category, find the closest active
- * facility (drive time at go-time when routable). Aeromedical categories
- * additionally get a request→landing estimate (configurable launch time +
- * straight-line flight at cruise speed to the LZ, or target if no LZ).
- * Rendered as a concise plain-text note a team member can drop into iOS Notes.
+ * Build the med plan. Every active facility gets a drive time from the target
+ * (traffic-aware at go-time when routable); aeromedical bases also get a
+ * request→landing estimate (launch + straight-line flight to the LZ, or the
+ * target if there's no LZ). Each category lists the closest facility unless
+ * the mission has a saved pick; the snapshot lets the user switch picks
+ * without re-routing.
  */
 export async function generateFacilityPlan(missionId: string): Promise<GenerateResult> {
   let user;
@@ -71,29 +99,9 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     return { ok: false, error: "Routing service failed — try again shortly." };
   }
 
-  // Nearest facility per category: prefer drive time, fall back to distance.
-  type Scored = { facility: (typeof facilities)[number]; durationMin: number | null; distanceMeters: number };
-  const best = new Map<string, Scored>();
-  for (const leg of matrix.legs) {
-    const facility = facilities[leg.destinationIndex];
-    const current = best.get(facility.categoryId);
-    const better =
-      !current ||
-      (leg.durationMin !== null && current.durationMin !== null
-        ? leg.durationMin < current.durationMin
-        : leg.distanceMeters < current.distanceMeters);
-    if (better) {
-      best.set(facility.categoryId, {
-        facility,
-        durationMin: leg.durationMin,
-        distanceMeters: leg.distanceMeters,
-      });
-    }
-  }
-
   const categories = await db.facilityCategory.findMany({ orderBy: { sortOrder: "asc" } });
 
-  // ── Assemble the template context ──
+  // ── Locations ──
   const kindOrder = ["MEET", "BRIEF", "STAGING", "TARGET", "LZ", "OTHER"] as const;
   const kindLabel: Record<string, string> = {
     MEET: "MEET",
@@ -116,54 +124,79 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
       })),
   );
 
+  // ── Facility candidates, closest first ──
   const aero = appConfig.aeromedical;
   const cruiseMph = aero.cruiseSpeedKnots * 1.15078;
   // Aircraft fly to the LZ when one is set, else overhead the target.
   const flightDest = lzs[0] ?? target;
-  const facilityRows = categories.flatMap((category) => {
-    const hit = best.get(category.id);
-    if (!hit) return [];
-    const f = hit.facility;
+
+  type Scored = { candidate: Candidate; durationMin: number | null; distanceMeters: number; airTotal: number };
+  const scored = new Map<string, Scored>();
+  for (const leg of matrix.legs) {
+    const f = facilities[leg.destinationIndex];
     let air = "";
-    if (category.isAeromedical) {
-      const flightMiles =
-        haversineMeters({ lat: f.lat, lng: f.lng }, { lat: flightDest.lat, lng: flightDest.lng }) / 1609.344;
-      const flightMin = (flightMiles / cruiseMph) * 60;
-      const totalMin = aero.launchMinutes + flightMin + aero.landingBufferMinutes;
-      air =
-        `~${Math.ceil(totalMin)} min (${aero.launchMinutes} launch + ${Math.ceil(flightMin)} flight @ ` +
-        `${aero.cruiseSpeedKnots} kt + ${aero.landingBufferMinutes} land) to ${lzs[0] ? "LZ" : "TGT"}`;
-    }
     let airMin = "";
-    if (category.isAeromedical) {
+    let airTotal = Infinity;
+    if (f.category.isAeromedical) {
       const flightMiles =
         haversineMeters({ lat: f.lat, lng: f.lng }, { lat: flightDest.lat, lng: flightDest.lng }) / 1609.344;
       const flightMin = (flightMiles / cruiseMph) * 60;
-      airMin = `${Math.ceil(aero.launchMinutes + flightMin + aero.landingBufferMinutes)} min`;
+      airTotal = aero.launchMinutes + flightMin + aero.landingBufferMinutes;
+      air =
+        `~${Math.ceil(airTotal)} min (${aero.launchMinutes} launch + ${Math.ceil(flightMin)} flight @ ` +
+        `${aero.cruiseSpeedKnots} kt + ${aero.landingBufferMinutes} land) to ${lzs[0] ? "LZ" : "TGT"}`;
+      airMin = `${Math.ceil(airTotal)} min`;
     }
-    return [
-      {
-        categoryLabel: category.noteLabel,
-        categoryName: category.name,
-        isAero: category.isAeromedical,
+    scored.set(f.id, {
+      durationMin: leg.durationMin,
+      distanceMeters: leg.distanceMeters,
+      airTotal,
+      candidate: {
+        id: f.id,
         name: f.name,
+        categorySlug: f.category.slug,
         extras: [f.traumaLevel && `Lvl ${f.traumaLevel}`, f.hasHelipad && "helipad"].filter(Boolean).join(", "),
         address: displayAddress(f.address),
         eta:
-          hit.durationMin !== null
-            ? `${minutesToHuman(hit.durationMin)} / ${formatDistance(hit.distanceMeters)}`
-            : `${formatDistance(hit.distanceMeters)} direct`,
+          leg.durationMin !== null
+            ? `${minutesToHuman(leg.durationMin)} / ${formatDistance(leg.distanceMeters)}`
+            : `${formatDistance(leg.distanceMeters)} direct`,
         etaShort:
-          hit.durationMin !== null ? minutesToHuman(hit.durationMin) : `${formatDistance(hit.distanceMeters)} direct`,
+          leg.durationMin !== null ? minutesToHuman(leg.durationMin) : `${formatDistance(leg.distanceMeters)} direct`,
         phone: f.phone,
         air,
         airMin,
-        lzLabel: category.isAeromedical && lzs[0] ? lzs[0].label || displayAddress(lzs[0].address) : "",
-        lzCoords: category.isAeromedical && lzs[0] ? toDDM(lzs[0].lat, lzs[0].lng) : "",
       },
-    ];
+    });
+  }
+  const byClosest = (a: Scored, b: Scored) =>
+    a.airTotal !== b.airTotal
+      ? a.airTotal - b.airTotal
+      : a.durationMin !== null && b.durationMin !== null
+        ? a.durationMin - b.durationMin
+        : a.distanceMeters - b.distanceMeters;
+
+  const traumaCategoryId = categories.find((c) => c.slug === TRAUMA_SLUG)?.id;
+  const snapshotCategories = categories.map((category) => {
+    // The Hospital row also considers trauma centers — they're hospitals too.
+    const inCategory = (f: (typeof facilities)[number]) =>
+      f.categoryId === category.id || (category.slug === HOSPITAL_SLUG && f.categoryId === traumaCategoryId);
+    return {
+      id: category.id,
+      slug: category.slug,
+      name: category.name,
+      label: category.noteLabel,
+      isAero: category.isAeromedical,
+      candidates: facilities
+        .filter(inCategory)
+        .map((f) => scored.get(f.id))
+        .filter((s): s is Scored => Boolean(s))
+        .sort(byClosest)
+        .map((s) => s.candidate),
+    };
   });
 
+  // ── Crew & medical direction ──
   const crews = mission.crews.map((crew) => ({
     name: crew.name,
     vehicle: crew.vehicle?.designator ?? "",
@@ -194,7 +227,8 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     .filter((p, i) => medconPeople.findIndex((q) => q.id === p.id) === i)
     .map((p) => ({ name: p.name, phone: p.phone }));
 
-  // Local EMS staging ETA to target, traffic-aware when routable.
+  // ── Local EMS ──
+  // Staging ETA to target, traffic-aware when routable.
   let localEmsStagingEta = "";
   if (mission.localEmsStagingLat !== null && mission.localEmsStagingLng !== null) {
     try {
@@ -214,11 +248,14 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
       console.error("Local EMS staging ETA failed:", err);
     }
   }
+  const stagingAddress = displayAddress(mission.localEmsStagingAddress);
+  const stagingName = mission.localEmsStagingName;
   const hasLocalEms = Boolean(
     mission.localEmsName ||
       mission.localEmsDispatchPhone ||
       mission.localEmsPocName ||
-      mission.localEmsStagingAddress,
+      mission.localEmsStagingAddress ||
+      stagingName,
   );
 
   // Crew line: member last names. One crew → "Smith/Greene";
@@ -245,11 +282,9 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     comms: mission.comms,
     goTime: `${formatGoTime(mission.goTime)} ${timezoneShort()}`,
     trafficNote: matrix.trafficAware ? "drive from TGT @ go-time" : "straight-line — routing unavailable",
-    generatedAt: `${formatDateTime(new Date())} ${timezoneShort()}`,
     generatedBy: user.name,
     hasLocations: locations.length > 0,
     locations,
-    facilities: facilityRows,
     hasCrews: mission.crews.length > 0 || mission.assignments.length > 0,
     crews,
     unassigned: pool.map((a) => a.personnel.name).join(", "),
@@ -259,20 +294,21 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     localEmsDispatchPhone: mission.localEmsDispatchPhone,
     localEmsPocName: mission.localEmsPocName,
     localEmsPocPhone: mission.localEmsPocPhone,
-    localEmsStaging: displayAddress(mission.localEmsStagingAddress),
+    localEmsStaging: [stagingName, stagingAddress].filter(Boolean).join(" — "),
+    localEmsStagingName: stagingName,
+    localEmsStagingAddress: stagingAddress,
     localEmsStagingEta,
     localEmsStagingEtaShort: localEmsStagingEta.split(" / ")[0].replace(" direct to TGT", " direct"),
   };
 
-  const setting = await db.appSetting.findUnique({ where: { key: MEDPLAN_TEMPLATE_KEY } });
-  const template = setting?.value ?? DEFAULT_MEDPLAN_TEMPLATE;
-  let content: string;
-  try {
-    content = renderTemplate(template, context);
-  } catch (err) {
-    console.error("Custom med plan template failed, falling back to default:", err);
-    content = renderTemplate(DEFAULT_MEDPLAN_TEMPLATE, context);
-  }
+  const snapshot: PlanSnapshot = {
+    version: 1,
+    context,
+    categories: snapshotCategories,
+    lz: lzs[0] ? { label: lzs[0].label || displayAddress(lzs[0].address), coords: toDDM(lzs[0].lat, lzs[0].lng) } : null,
+  };
+  const choices = parseChoices(mission.facilityChoices);
+  const { content, templateVersion } = await render(snapshot, choices);
 
   await db.missionNote.create({
     data: {
@@ -284,10 +320,87 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
         departureTime: mission.goTime?.toISOString() ?? null,
         trafficAware: matrix.trafficAware,
         facilityCount: facilities.length,
+        templateVersion,
+        // Template values are JSON-safe (strings, numbers, booleans, arrays, objects).
+        snapshot: snapshot as unknown as Prisma.InputJsonValue,
       },
     },
   });
 
   revalidatePath(`/missions/${missionId}`);
-  return { ok: true, content };
+  return { ok: true, content, picker: buildPicker(snapshot, choices) };
+}
+
+/**
+ * Change which facility a category lists (facilityId, "none" to omit, or
+ * "default" for the closest). Saved on the mission so regenerating keeps it,
+ * and the latest plan is re-rendered from its snapshot — also picking up
+ * any template change.
+ */
+export async function setFacilityChoice(
+  missionId: string,
+  categoryId: string,
+  value: string,
+): Promise<GenerateResult> {
+  try {
+    await assertPermission("note.generate");
+  } catch {
+    return { ok: false, error: "You don't have permission to change the med plan." };
+  }
+
+  const mission = await db.mission.findUnique({
+    where: { id: missionId },
+    select: { facilityChoices: true, notes: { orderBy: { generatedAt: "desc" }, take: 1 } },
+  });
+  if (!mission) return { ok: false, error: "Mission not found." };
+  const note = mission.notes[0];
+  const snapshot = note ? parseSnapshot(note.params) : null;
+  if (!note || !snapshot) return { ok: false, error: "Regenerate the med plan first." };
+
+  const category = snapshot.categories.find((c) => c.id === categoryId);
+  if (!category) return { ok: false, error: "Unknown facility category." };
+  if (value !== "default" && value !== NONE && !category.candidates.some((c) => c.id === value)) {
+    return { ok: false, error: "That facility isn't an option for this category." };
+  }
+
+  const choices = parseChoices(mission.facilityChoices);
+  if (value === "default") delete choices[categoryId];
+  else choices[categoryId] = value;
+
+  const { content, templateVersion } = await render(snapshot, choices);
+  await db.$transaction([
+    db.mission.update({ where: { id: missionId }, data: { facilityChoices: choices } }),
+    db.missionNote.update({
+      where: { id: note.id },
+      data: { content, params: { ...(note.params as object), templateVersion } },
+    }),
+  ]);
+
+  revalidatePath(`/missions/${missionId}`);
+  return { ok: true, content, picker: buildPicker(snapshot, choices) };
+}
+
+/** Re-render the latest plan with the current template, without re-routing. */
+export async function refreshPlanTemplate(missionId: string): Promise<GenerateResult> {
+  try {
+    await assertPermission("note.generate");
+  } catch {
+    return { ok: false, error: "You don't have permission to change the med plan." };
+  }
+  const mission = await db.mission.findUnique({
+    where: { id: missionId },
+    select: { facilityChoices: true, notes: { orderBy: { generatedAt: "desc" }, take: 1 } },
+  });
+  const note = mission?.notes[0];
+  const snapshot = note ? parseSnapshot(note.params) : null;
+  if (!mission || !note || !snapshot) return generateFacilityPlan(missionId);
+
+  const choices = parseChoices(mission.facilityChoices);
+  const { content, templateVersion } = await render(snapshot, choices);
+  await db.missionNote.update({
+    where: { id: note.id },
+    data: { content, params: { ...(note.params as object), templateVersion } },
+  });
+  revalidatePath(`/missions/${missionId}`);
+  return { ok: true, content, picker: buildPicker(snapshot, choices) };
 }

@@ -29,6 +29,8 @@ import {
 import { isMedconText } from "@/lib/medcon";
 import { displayAddress } from "@/lib/address";
 import { FacilityPlan } from "./facility-plan";
+import { buildPicker, parseChoices, parseSnapshot } from "@/lib/medplan/plan";
+import { currentTemplateVersion } from "@/lib/medplan/load-template";
 import { LocalEmsCard } from "./local-ems";
 
 export const metadata: Metadata = { title: "Mission" };
@@ -62,6 +64,18 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
     },
   });
   if (!mission) notFound();
+
+  const latestNote = mission.notes[0] ?? null;
+  const planSnapshot = latestNote ? parseSnapshot(latestNote.params) : null;
+  const planPicker = planSnapshot ? buildPicker(planSnapshot, parseChoices(mission.facilityChoices)) : null;
+  const noteTemplateVersion = (latestNote?.params as { templateVersion?: string } | null)?.templateVersion;
+  // Plans from before versions were recorded count as stale only if a custom template exists.
+  const templateVersion = await currentTemplateVersion();
+  const templateStale = latestNote
+    ? noteTemplateVersion
+      ? noteTemplateVersion !== templateVersion
+      : templateVersion !== "default"
+    : false;
 
   const [allPersonnel, allVehicles, statusTypes] = await Promise.all([
     db.personnel.findMany({ where: { isActive: true }, orderBy: { name: "asc" } }),
@@ -399,6 +413,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
               localEmsDispatchPhone: mission.localEmsDispatchPhone,
               localEmsPocName: mission.localEmsPocName,
               localEmsPocPhone: mission.localEmsPocPhone,
+              stagingName: mission.localEmsStagingName,
               stagingAddress: mission.localEmsStagingAddress,
               stagingLat: mission.localEmsStagingLat,
               stagingLng: mission.localEmsStagingLng,
@@ -411,6 +426,8 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
             target={target ? { label: target.label, address: target.address } : null}
             goTime={mission.goTime?.toISOString() ?? null}
             canGenerate={user.permissions.has("note.generate")}
+            initialPicker={planPicker}
+            templateStale={templateStale}
             latestNote={
               mission.notes[0]
                 ? { content: mission.notes[0].content, generatedAt: mission.notes[0].generatedAt.toISOString() }

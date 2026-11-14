@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertPermission } from "@/lib/auth/current-user";
 import { isPermission } from "@/lib/rbac/permissions";
-import { renderTemplate } from "@/lib/medplan/template";
+import { normalizeNewlines, renderTemplate } from "@/lib/medplan/template";
 import { MEDPLAN_TEMPLATE_KEY } from "@/lib/medplan/default-template";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 
@@ -142,7 +142,9 @@ const SAMPLE_CONTEXT = {
   localEmsDispatchPhone: "(555) 555-0199",
   localEmsPocName: "Chief Sample",
   localEmsPocPhone: "(555) 555-0198",
-  localEmsStaging: "10 Fire Rd, Sampletown",
+  localEmsStaging: "Station 2 — 10 Fire Rd, Sampletown",
+  localEmsStagingName: "Station 2",
+  localEmsStagingAddress: "10 Fire Rd, Sampletown",
   localEmsStagingEta: "6 min / 2.1 mi to TGT",
   localEmsStagingEtaShort: "6 min",
 };
@@ -154,7 +156,7 @@ export async function saveMedplanTemplate(_prev: ActionResult | null, formData: 
     return { ok: false, error: "You don't have permission to edit the med plan template." };
   }
 
-  const template = String(formData.get("template") ?? "");
+  const template = normalizeNewlines(String(formData.get("template") ?? ""));
   if (!template.trim()) return { ok: false, error: "Template can't be empty — use Reset to restore the default." };
 
   try {

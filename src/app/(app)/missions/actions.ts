@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertPermission } from "@/lib/auth/current-user";
 import { formatPhone } from "@/lib/phone";
-import { resolveLocation } from "@/lib/google/geocode";
+import { resolveLocation, reverseGeocode } from "@/lib/google/geocode";
 import { parseLocalDateTime, toDDM } from "@/lib/format";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 
@@ -111,6 +111,7 @@ const localEmsSchema = z.object({
   localEmsDispatchPhone: z.string().trim().default("").transform(formatPhone),
   localEmsPocName: z.string().trim().default(""),
   localEmsPocPhone: z.string().trim().default("").transform(formatPhone),
+  stagingName: z.string().trim().max(120).default(""),
   stagingAddress: z.string().trim().default(""),
   manualLat: z.string().optional(),
   manualLng: z.string().optional(),
@@ -144,6 +145,8 @@ export async function saveLocalEms(_prev: ActionResult | null, formData: FormDat
     if (!loc.ok) return loc;
     stagingLat = loc.lat;
     stagingLng = loc.lng;
+    // A bare pin gets its street address, falling back to coordinates.
+    if (!loc.address) loc.address = (await reverseGeocode(loc.lat, loc.lng).catch(() => null)) ?? "";
     stagingAddress = loc.address || stagingAddress || toDDM(loc.lat, loc.lng);
   }
 
@@ -154,6 +157,7 @@ export async function saveLocalEms(_prev: ActionResult | null, formData: FormDat
       localEmsDispatchPhone: data.localEmsDispatchPhone,
       localEmsPocName: data.localEmsPocName,
       localEmsPocPhone: data.localEmsPocPhone,
+      localEmsStagingName: data.stagingName,
       localEmsStagingAddress: stagingAddress,
       localEmsStagingLat: stagingLat,
       localEmsStagingLng: stagingLng,

@@ -46,6 +46,27 @@ export async function geocodeAddress(address: string): Promise<GeocodeResult | n
 }
 
 /**
+ * Street address for a point (reverse geocode), or null when Google has
+ * nothing better than a plus code / area. Throws when no key is configured.
+ */
+export async function reverseGeocode(lat: number, lng: number): Promise<string | null> {
+  const key = process.env.GOOGLE_MAPS_API_KEY;
+  if (!key) throw new Error("GOOGLE_MAPS_API_KEY is not configured");
+
+  const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+  url.searchParams.set("latlng", `${lat},${lng}`);
+  url.searchParams.set("result_type", "street_address|premise|subpremise|route");
+  url.searchParams.set("key", key);
+
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`Geocoding API HTTP ${res.status}`);
+  const body = (await res.json()) as { status: string; results: { formatted_address: string }[] };
+  if (body.status === "ZERO_RESULTS") return null;
+  if (body.status !== "OK") throw new Error(`Reverse geocoding failed: ${body.status}`);
+  return body.results[0]?.formatted_address ?? null;
+}
+
+/**
  * Resolve coordinates for a form submission: prefer explicit manual coords,
  * else geocode. Produces a user-facing error string on failure.
  */

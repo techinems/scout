@@ -103,16 +103,25 @@ function renderNodes(nodes: Node[], contexts: TemplateContext[]): string {
   return out;
 }
 
+/**
+ * Browsers submit <textarea> values with CRLF line endings, so a template
+ * saved from the admin editor arrives as "\r\n". A stray "\r" breaks heading
+ * detection ("# Title\r" isn't a heading), so everything works on "\n".
+ */
+export function normalizeNewlines(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
 /** Render the template to markdown-lite text. Throws on malformed templates. */
 export function renderTemplate(template: string, data: TemplateContext): string {
-  const rendered = renderNodes(parse(template), [data]);
+  const rendered = renderNodes(parse(normalizeNewlines(template)), [data]);
   // Collapse runs of 3+ newlines left behind by skipped sections.
   return rendered.replace(/\n{3,}/g, "\n\n").trim() + "\n";
 }
 
 /** Strip markdown markers for plain-text output (share sheet, <pre> display). */
 export function toPlainText(rendered: string): string {
-  return rendered
+  return normalizeNewlines(rendered)
     .split("\n")
     .map((line) => line.replace(/^(#{1,3})\s+/, "").replace(/\*\*(.+?)\*\*/g, "$1"))
     .join("\n");
@@ -128,7 +137,7 @@ function escapeHtml(s: string): string {
  * survive. Indentation is preserved with non-breaking spaces.
  */
 export function toHtml(rendered: string): string {
-  const lines = rendered.split("\n");
+  const lines = normalizeNewlines(rendered).split("\n");
   const parts: string[] = [];
   for (const line of lines) {
     const heading = line.match(/^(#{1,3})\s+(.*)$/);

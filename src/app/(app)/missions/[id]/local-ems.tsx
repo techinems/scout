@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Modal, useModal } from "@/components/ui/modal";
@@ -11,6 +12,8 @@ import { PhoneInput } from "@/components/phone-input";
 import { IconCross } from "@/components/icons";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 import { saveLocalEms } from "../actions";
+
+type NearbyPlace = { name: string; address: string; distanceMeters: number };
 import { displayAddress } from "@/lib/address";
 
 export type LocalEmsData = {
@@ -19,6 +22,7 @@ export type LocalEmsData = {
   localEmsDispatchPhone: string;
   localEmsPocName: string;
   localEmsPocPhone: string;
+  stagingName: string;
   stagingAddress: string;
   stagingLat: number | null;
   stagingLng: number | null;
@@ -33,7 +37,11 @@ type MapProps = {
 
 export function LocalEmsCard({ data, canEdit, ...map }: { data: LocalEmsData; canEdit: boolean } & MapProps) {
   const isEmpty =
-    !data.localEmsName && !data.localEmsDispatchPhone && !data.localEmsPocName && !data.stagingAddress;
+    !data.localEmsName &&
+    !data.localEmsDispatchPhone &&
+    !data.localEmsPocName &&
+    !data.stagingAddress &&
+    !data.stagingName;
 
   return (
     <Card>
@@ -65,7 +73,19 @@ export function LocalEmsCard({ data, canEdit, ...map }: { data: LocalEmsData; ca
               value={data.localEmsPocPhone ? `${data.localEmsPocName} · ${data.localEmsPocPhone}` : data.localEmsPocName}
             />
           )}
-          {data.stagingAddress && <Row label="Staging" value={displayAddress(data.stagingAddress)} />}
+          {(data.stagingName || data.stagingAddress) && (
+            <div className="flex gap-3">
+              <dt className="kicker w-16 shrink-0 pt-0.5">Staging</dt>
+              <dd className="min-w-0 flex-1">
+                {data.stagingName && <span className="block font-medium">{data.stagingName}</span>}
+                {data.stagingAddress && (
+                  <span className={data.stagingName ? "block text-[13px] text-ink-muted" : ""}>
+                    {displayAddress(data.stagingAddress)}
+                  </span>
+                )}
+              </dd>
+            </div>
+          )}
         </dl>
       )}
     </Card>
@@ -91,6 +111,30 @@ function LocalEmsForm({ data, mapsApiKey, mapView, anchor }: { data: LocalEmsDat
   // Only a pin the user moved overrides the address — otherwise editing the
   // address re-geocodes as before.
   const [pinMoved, setPinMoved] = useState(false);
+  const [stagingName, setStagingName] = useState(data.stagingName);
+  // AddressInput is uncontrolled; bumping the key re-mounts it with a new
+  // default when the pin fills the address in.
+  const [address, setAddress] = useState({ value: data.stagingAddress, key: 0 });
+  const [nearby, setNearby] = useState<{ status: "idle" | "loading" | "done"; places: NearbyPlace[] }>({
+    status: "idle",
+    places: [],
+  });
+  const lookup = useRef(0);
+
+  // What's at the pin: fill in its street address and offer named places.
+  const lookUpPin = async (point: { lat: number; lng: number }) => {
+    const id = ++lookup.current;
+    setNearby({ status: "loading", places: [] });
+    try {
+      const res = await fetch(`/api/places/nearby?lat=${point.lat}&lng=${point.lng}`);
+      const body = (await res.json()) as { address?: string | null; places?: NearbyPlace[] };
+      if (id !== lookup.current) return;
+      if (body.address) setAddress((a) => ({ value: body.address!, key: a.key + 1 }));
+      setNearby({ status: "done", places: body.places ?? [] });
+    } catch {
+      if (id === lookup.current) setNearby({ status: "done", places: [] });
+    }
+  };
 
   useEffect(() => {
     if (state?.ok) close();
@@ -124,13 +168,24 @@ function LocalEmsForm({ data, mapsApiKey, mapView, anchor }: { data: LocalEmsDat
         </Field>
       </div>
 
-      <Field label="Staging location">
-        <AddressInput
-          name="stagingAddress"
-          defaultValue={data.stagingAddress}
-          placeholder="Station 2, 10 Fire Rd — ETA to target computes at generation"
-        />
-      </Field>
+      <div className="grid gap-3 sm:grid-cols-[2fr_3fr]">
+        <Field label="Staging name">
+          <Input
+            name="stagingName"
+            value={stagingName}
+            onChange={(e) => setStagingName(e.target.value)}
+            placeholder="Station 2, Dunkin' lot…"
+          />
+        </Field>
+        <Field label="Staging address">
+          <AddressInput
+            key={address.key}
+            name="stagingAddress"
+            defaultValue={address.value}
+            placeholder="10 Fire Rd — or pin it on the map"
+          />
+        </Field>
+      </div>
 
       {mapsApiKey && (
         <MapPicker
@@ -141,6 +196,7 @@ function LocalEmsForm({ data, mapsApiKey, mapView, anchor }: { data: LocalEmsDat
           onChange={(point) => {
             setPicked(point);
             setPinMoved(true);
+            void lookUpPin(point);
           }}
           pinLabel="EMS"
           hint={
@@ -149,6 +205,42 @@ function LocalEmsForm({ data, mapsApiKey, mapView, anchor }: { data: LocalEmsDat
               : "Optional: tap the map to pin the exact staging spot"
           }
         />
+      )}
+
+      {nearby.status === "loading" && <p className="text-[12px] text-ink-faint">Looking up what&apos;s at the pin…</p>}
+      {nearby.status === "done" && nearby.places.length > 0 && (
+        <div>
+          <p className="kicker mb-1.5">Places at the pin — tap to use</p>
+          <ul className="max-h-44 divide-y divide-edge/60 overflow-y-auto rounded-(--radius-control) border border-edge">
+            {nearby.places.map((p) => (
+              <li key={`${p.name}|${p.address}`}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStagingName(p.name);
+                    setAddress((a) => ({ value: p.address, key: a.key + 1 }));
+                  }}
+                  className={cn(
+                    "flex w-full items-baseline gap-2 px-3 py-2 text-left hover:bg-surface-2",
+                    stagingName === p.name && "bg-accent-soft",
+                  )}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium">{p.name}</span>
+                    <span className="block truncate text-[11px] text-ink-faint">{displayAddress(p.address)}</span>
+                  </span>
+                  <span className="data shrink-0 text-[11px] text-ink-faint">{p.distanceMeters} m</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-[11px] text-ink-faint">
+            Not listed? Type a name above — the address comes from the pin.
+          </p>
+        </div>
+      )}
+      {nearby.status === "done" && nearby.places.length === 0 && (
+        <p className="text-[12px] text-ink-faint">No named places at the pin — type a name above if it has one.</p>
       )}
 
       <button

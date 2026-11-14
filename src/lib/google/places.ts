@@ -1,5 +1,6 @@
 import "server-only";
 import { appConfig } from "@/lib/app-config";
+import { haversineMeters } from "./routes";
 
 export type PlaceSuggestion = {
   placeId: string;
@@ -95,4 +96,53 @@ export async function placeAddress(placeId: string, sessionToken: string): Promi
   }
   const data = (await res.json()) as { formattedAddress?: string };
   return data.formattedAddress ?? null;
+}
+
+export type NearbyPlace = { name: string; address: string; distanceMeters: number };
+
+/**
+ * Named places (businesses, stations, schools…) within `radius` meters of a
+ * point, closest first — used to name a pinned staging spot.
+ */
+export async function nearbyPlaces(lat: number, lng: number, radius = 120): Promise<NearbyPlace[]> {
+  const key = process.env.GOOGLE_MAPS_API_KEY;
+  if (!key) throw new Error("GOOGLE_MAPS_API_KEY is not configured");
+
+  const res = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": "places.displayName,places.formattedAddress,places.location",
+    },
+    body: JSON.stringify({
+      locationRestriction: { circle: { center: { latitude: lat, longitude: lng }, radius } },
+      maxResultCount: 10,
+      rankPreference: "DISTANCE",
+    }),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    throw new Error(`Places nearby HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  }
+  const data = (await res.json()) as {
+    places?: {
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      location?: { latitude: number; longitude: number };
+    }[];
+  };
+  return (data.places ?? []).flatMap((p) => {
+    const name = p.displayName?.text?.trim();
+    if (!name || !p.formattedAddress || !p.location) return [];
+    return [
+      {
+        name,
+        address: p.formattedAddress,
+        distanceMeters: Math.round(
+          haversineMeters({ lat, lng }, { lat: p.location.latitude, lng: p.location.longitude }),
+        ),
+      },
+    ];
+  });
 }

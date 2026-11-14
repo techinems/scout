@@ -133,9 +133,14 @@ model Mission {
   localEmsPocPhone      String @default("")
   /// Where the local EMS unit stages; ETA to target is computed at
   /// med plan generation.
+  /// Business / landmark name for the staging spot, e.g. "Station 2".
+  localEmsStagingName    String @default("")
   localEmsStagingAddress String @default("")
   localEmsStagingLat     Float?
   localEmsStagingLng     Float?
+  /// Med plan facility picks: { [categoryId]: facilityId | "none" }.
+  /// Categories without an entry use the closest facility.
+  facilityChoices Json @default("{}")
   createdById String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
