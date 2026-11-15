@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { assertPermission } from "@/lib/auth/current-user";
 import { isPermission } from "@/lib/rbac/permissions";
 import { normalizeNewlines, renderTemplate } from "@/lib/medplan/template";
+import { SAMPLE_CONTEXT } from "@/lib/medplan/sample-context";
 import { MEDPLAN_TEMPLATE_KEY } from "@/lib/medplan/default-template";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 
@@ -97,57 +98,6 @@ export async function setUserRoles(userId: string, roleIds: string[]): Promise<A
 }
 
 // ─── Med plan template ──────────────────────────────────────────────
-
-/** Sample data used to validate a template before saving. */
-const SAMPLE_CONTEXT = {
-  missionName: "Sample Mission",
-  missionTown: "Sampletown",
-  planTitle: "Sampletown",
-  goDate: "30 Jul 26",
-  crewNames: "Alpha/Bravo",
-  crewSummary: "Alpha: Sample/Doe\nBravo: Roe",
-  hasMedcon: true,
-  medcon: [{ name: "Dr. Sample", phone: "(555) 555-0197" }],
-  targetAddress: "123 Main St, Sampletown, MA 01000",
-  comms: "STOP1e\nSOPS3",
-  goTime: "Thu, Jul 30, 06:00 ET",
-  trafficNote: "drive from TGT @ go-time",
-  generatedAt: "Jul 28, 2026, 09:00 ET",
-  generatedBy: "Sample User",
-  hasLocations: true,
-  locations: [{ kindLabel: "TGT", label: "", address: "123 Main St", notes: "", ddm: "" }],
-  facilities: [
-    {
-      categoryLabel: "TRAUMA",
-      categoryName: "Trauma Center",
-      isAero: false,
-      name: "Sample Medical Center",
-      extras: "Lvl I",
-      address: "1 Hospital Way",
-      eta: "12 min / 4.0 mi",
-      etaShort: "12 min",
-      phone: "(555) 555-0100",
-      air: "",
-      airMin: "",
-      lzLabel: "",
-      lzCoords: "",
-    },
-  ],
-  hasCrews: true,
-  crews: [{ name: "Alpha", vehicle: "M-1", members: "A. Sample (Medic)" }],
-  unassigned: "",
-  looseVehicles: "",
-  hasLocalEms: true,
-  localEmsName: "Sampletown EMS",
-  localEmsDispatchPhone: "(555) 555-0199",
-  localEmsPocName: "Chief Sample",
-  localEmsPocPhone: "(555) 555-0198",
-  localEmsStaging: "Station 2 — 10 Fire Rd, Sampletown",
-  localEmsStagingName: "Station 2",
-  localEmsStagingAddress: "10 Fire Rd, Sampletown",
-  localEmsStagingEta: "6 min / 2.1 mi to TGT",
-  localEmsStagingEtaShort: "6 min",
-};
 
 export async function saveMedplanTemplate(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
   try {
