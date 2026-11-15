@@ -29,7 +29,14 @@ import {
 import { isMedconText } from "@/lib/medcon";
 import { displayAddress } from "@/lib/address";
 import { FacilityPlan } from "./facility-plan";
-import { buildPicker, parseChoices, parseSnapshot } from "@/lib/medplan/plan";
+import {
+  buildPicker,
+  inputsKey,
+  parseChoices,
+  parseSnapshot,
+  planInputs,
+  type PlanInputs,
+} from "@/lib/medplan/plan";
 import { currentTemplateVersion } from "@/lib/medplan/load-template";
 import { LocalEmsCard } from "./local-ems";
 
@@ -66,6 +73,21 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
   if (!mission) notFound();
 
   const latestNote = mission.notes[0] ?? null;
+  // Times in the plan are stale when the target, LZ, staging or go-time moved
+  // after it was generated. Plans from before inputs were recorded compare
+  // what they did record: the target and go-time.
+  const recorded = latestNote?.params as
+    | { inputs?: PlanInputs; origin?: { lat: number; lng: number }; departureTime?: string | null }
+    | null
+    | undefined;
+  const nowInputs = planInputs(mission);
+  const planOutdated = !latestNote
+    ? false
+    : recorded?.inputs
+      ? inputsKey(recorded.inputs) !== inputsKey(nowInputs)
+      : !recorded?.origin ||
+        `${recorded.origin.lat.toFixed(6)},${recorded.origin.lng.toFixed(6)}` !== nowInputs.target ||
+        (recorded.departureTime ?? null) !== nowInputs.goTime;
   const planSnapshot = latestNote ? parseSnapshot(latestNote.params) : null;
   const planPicker = planSnapshot ? buildPicker(planSnapshot, parseChoices(mission.facilityChoices)) : null;
   const noteTemplateVersion = (latestNote?.params as { templateVersion?: string } | null)?.templateVersion;
@@ -428,6 +450,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
             canGenerate={user.permissions.has("note.generate")}
             initialPicker={planPicker}
             templateStale={templateStale}
+            planOutdated={planOutdated}
             latestNote={
               mission.notes[0]
                 ? { content: mission.notes[0].content, generatedAt: mission.notes[0].generatedAt.toISOString() }

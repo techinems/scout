@@ -26,6 +26,7 @@ import {
   TRAUMA_SLUG,
   buildPicker,
   facilityContext,
+  planInputs,
   parseChoices,
   parseSnapshot,
   type Candidate,
@@ -75,7 +76,8 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
   const mission = await db.mission.findUnique({
     where: { id: missionId },
     include: {
-      locations: true,
+      // Same order as the mission page, so both pick the same TARGET.
+      locations: { orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
       crews: { orderBy: { sortOrder: "asc" }, include: { vehicle: true, members: { include: { personnel: true } } } },
       assignments: { include: { personnel: true } },
       vehicles: { include: { vehicle: true } },
@@ -173,15 +175,20 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
         phone: f.phone,
         air,
         airMin,
+        lat: f.lat,
+        lng: f.lng,
       },
     });
   }
-  const byClosest = (a: Scored, b: Scored) =>
-    a.airTotal !== b.airTotal
-      ? a.airTotal - b.airTotal
-      : a.durationMin !== null && b.durationMin !== null
-        ? a.durationMin - b.durationMin
-        : a.distanceMeters - b.distanceMeters;
+  // Aero by flight time; otherwise routed drive time, with unroutable
+  // (straight-line) facilities after every routed one.
+  const byClosest = (a: Scored, b: Scored) => {
+    if (a.airTotal !== b.airTotal) return a.airTotal - b.airTotal;
+    if (a.durationMin !== null && b.durationMin !== null) return a.durationMin - b.durationMin;
+    if (a.durationMin !== null) return -1;
+    if (b.durationMin !== null) return 1;
+    return a.distanceMeters - b.distanceMeters;
+  };
 
   const traumaCategoryId = categories.find((c) => c.slug === TRAUMA_SLUG)?.id;
   const snapshotCategories = categories.map((category) => {
@@ -313,6 +320,7 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     context,
     categories: snapshotCategories,
     lz: lzs[0] ? lzSnapshot(lzs[0]) : null,
+    origin: { lat: target.lat, lng: target.lng },
   };
   const choices = parseChoices(mission.facilityChoices);
   const { content, templateVersion } = await render(snapshot, choices);
@@ -324,6 +332,8 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
       generatedById: user.id,
       params: {
         origin: { lat: target.lat, lng: target.lng, address: target.address },
+        // What the times were computed from — the page flags the plan when these change.
+        inputs: planInputs(mission),
         departureTime: mission.goTime?.toISOString() ?? null,
         trafficAware: matrix.trafficAware,
         facilityCount: facilities.length,

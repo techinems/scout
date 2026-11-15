@@ -23,6 +23,9 @@ export type Candidate = {
   etaShort: string;
   air: string;
   airMin: string;
+  /** Facility coordinates (older snapshots lack them). */
+  lat?: number;
+  lng?: number;
 };
 
 export type SnapshotCategory = {
@@ -42,6 +45,8 @@ export type PlanSnapshot = {
   categories: SnapshotCategory[];
   /** name/address were added later; older snapshots only have label. */
   lz: { label: string; coords: string; name?: string; address?: string } | null;
+  /** Target the times were computed from (older snapshots lack it). */
+  origin?: { lat: number; lng: number };
 };
 
 /** { [categoryId]: facilityId | "none" } */
@@ -143,6 +148,8 @@ export type PickerCategory = {
   /** Why the row is omitted by default, if it is. */
   note: string;
   options: { id: string; label: string }[];
+  /** Google Maps directions from the target to the selected facility, for checking the ETA. */
+  routeUrl: string;
 };
 
 const MAX_OPTIONS = 6;
@@ -170,6 +177,8 @@ export function buildPicker(snapshot: PlanSnapshot, choices: FacilityChoices): P
         selected,
         isDefault: !(cat.id in choices),
         note: hospitalCoveredByTrauma ? "Closest hospital is the trauma center listed above" : "",
+        // Aircraft don't drive — no route to check for aeromedical rows.
+        routeUrl: picked && !cat.isAero ? routeUrl(snapshot, picked) : "",
         options: shown.map((c) => ({
           id: c.id,
           label: `${c.name} — ${cat.isAero ? c.airMin || c.etaShort : c.etaShort}${
@@ -178,4 +187,55 @@ export function buildPicker(snapshot: PlanSnapshot, choices: FacilityChoices): P
         })),
       };
     });
+}
+
+/**
+ * Google Maps directions link from the plan's target to a facility — opens
+ * the same trip so its drive time can be checked against the plan.
+ */
+function routeUrl(snapshot: PlanSnapshot, c: Candidate): string {
+  const origin = snapshot.origin;
+  if (!origin || c.lat === undefined || c.lng === undefined) return "";
+  const url = new URL("https://www.google.com/maps/dir/");
+  url.searchParams.set("api", "1");
+  url.searchParams.set("origin", `${origin.lat},${origin.lng}`);
+  url.searchParams.set("destination", `${c.lat},${c.lng}`);
+  url.searchParams.set("travelmode", "driving");
+  return url.toString();
+}
+
+/** What a plan's times depend on. A change to any of these makes the plan stale. */
+export type PlanInputs = {
+  target: string;
+  goTime: string | null;
+  lz: string | null;
+  staging: string | null;
+};
+
+export function inputsKey(inputs: PlanInputs): string {
+  return JSON.stringify([inputs.target, inputs.goTime, inputs.lz, inputs.staging]);
+}
+
+/**
+ * Snapshot of a mission's routing inputs. Takes locations in page order
+ * (kind, then sortOrder) so the first TARGET and LZ match what's shown.
+ */
+export function planInputs(mission: {
+  goTime: Date | null;
+  locations: { kind: string; lat: number; lng: number }[];
+  localEmsStagingLat: number | null;
+  localEmsStagingLng: number | null;
+}): PlanInputs {
+  const point = (p: { lat: number; lng: number }) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+  const target = mission.locations.find((l) => l.kind === "TARGET");
+  const lz = mission.locations.find((l) => l.kind === "LZ");
+  return {
+    target: target ? point(target) : "",
+    goTime: mission.goTime?.toISOString() ?? null,
+    lz: lz ? point(lz) : null,
+    staging:
+      mission.localEmsStagingLat !== null && mission.localEmsStagingLng !== null
+        ? point({ lat: mission.localEmsStagingLat, lng: mission.localEmsStagingLng })
+        : null,
+  };
 }

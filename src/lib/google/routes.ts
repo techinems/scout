@@ -63,26 +63,53 @@ export async function driveMatrix(
     throw new Error(`Routes API HTTP ${res.status}: ${text.slice(0, 300)}`);
   }
 
-  const rows = (await res.json()) as {
-    originIndex?: number;
-    destinationIndex?: number;
-    duration?: string;
-    distanceMeters?: number;
-    condition?: string;
-  }[];
+  const rows = (await res.json()) as MatrixElement[];
+  return { legs: parseMatrix(rows, origin, destinations), trafficAware: true };
+}
 
-  const legs: RouteLeg[] = [];
+export type MatrixElement = {
+  originIndex?: number;
+  destinationIndex?: number;
+  duration?: string;
+  distanceMeters?: number;
+  condition?: string;
+  status?: { code?: number; message?: string };
+};
+
+/**
+ * Turn computeRouteMatrix elements into one leg per destination, in order.
+ *
+ * The API speaks proto3 JSON, which omits zero values: the element for
+ * destination 0 has no `destinationIndex`, and a 0 m route has no
+ * `distanceMeters`. Missing indexes therefore mean 0. Destinations with no
+ * drivable route (or an element error) fall back to a straight-line
+ * estimate instead of silently disappearing from the plan.
+ */
+export function parseMatrix(rows: MatrixElement[], origin: LatLng, destinations: LatLng[]): RouteLeg[] {
+  const routed = new Map<number, RouteLeg>();
   for (const row of rows) {
-    if (row.condition !== "ROUTE_EXISTS" || row.destinationIndex === undefined) continue;
-    const seconds = row.duration ? Number(row.duration.replace(/s$/, "")) : NaN;
-    legs.push({
-      destinationIndex: row.destinationIndex,
-      durationMin: Number.isFinite(seconds) ? seconds / 60 : null,
+    if ((row.originIndex ?? 0) !== 0) continue;
+    const index = row.destinationIndex ?? 0;
+    if (index < 0 || index >= destinations.length || routed.has(index)) continue;
+    if (row.condition !== "ROUTE_EXISTS" || (row.status?.code ?? 0) !== 0) continue;
+    const seconds = row.duration ? Number.parseFloat(row.duration) : NaN;
+    if (!Number.isFinite(seconds)) continue;
+    routed.set(index, {
+      destinationIndex: index,
+      durationMin: seconds / 60,
       distanceMeters: row.distanceMeters ?? 0,
       estimate: false,
     });
   }
-  return { legs, trafficAware: true };
+  return destinations.map(
+    (d, i) =>
+      routed.get(i) ?? {
+        destinationIndex: i,
+        durationMin: null,
+        distanceMeters: haversineMeters(origin, d),
+        estimate: true,
+      },
+  );
 }
 
 export function haversineMeters(a: LatLng, b: LatLng): number {

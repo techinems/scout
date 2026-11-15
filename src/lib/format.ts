@@ -101,8 +101,10 @@ function tzOffsetMs(date: Date): number {
 }
 
 export function minutesToHuman(min: number): string {
-  const h = Math.floor(min / 60);
-  const m = Math.round(min % 60);
+  // Round the total first: rounding only the remainder turns 119.6 into "1 h 60 min".
+  const total = Math.max(1, Math.round(min));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   if (h === 0) return `${m} min`;
   return `${h} h ${m.toString().padStart(2, "0")} min`;
 }

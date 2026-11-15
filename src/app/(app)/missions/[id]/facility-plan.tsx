@@ -18,6 +18,7 @@ export function FacilityPlan({
   latestNote,
   initialPicker,
   templateStale,
+  planOutdated,
 }: {
   missionId: string;
   target: { label: string; address: string } | null;
@@ -28,10 +29,14 @@ export function FacilityPlan({
   initialPicker: PickerCategory[] | null;
   /** The template changed after the latest plan was rendered. */
   templateStale: boolean;
+  /** The target, LZ, staging or go-time changed after the plan was generated. */
+  planOutdated: boolean;
 }) {
   const [note, setNote] = useState<string | null>(latestNote?.content ?? null);
   const [picker, setPicker] = useState<PickerCategory[] | null>(initialPicker);
   const [stale, setStale] = useState(templateStale);
+  // Only a full regenerate re-routes; picks and template refreshes reuse the old times.
+  const [outdated, setOutdated] = useState(planOutdated);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -51,7 +56,12 @@ export function FacilityPlan({
         setError(res.error);
       }
     });
-  const generate = () => run(() => generateFacilityPlan(missionId));
+  const generate = () =>
+    run(async () => {
+      const res = await generateFacilityPlan(missionId);
+      if (res.ok) setOutdated(false);
+      return res;
+    });
   const choose = (categoryId: string, value: string) => run(() => setFacilityChoice(missionId, categoryId, value));
 
   /**
@@ -108,7 +118,20 @@ export function FacilityPlan({
 
         {error && <p className="mb-3 text-[13px] text-danger">{error}</p>}
 
-        {stale && note && (
+        {outdated && note && (
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-(--radius-control) border border-danger/40 bg-danger-soft px-3 py-2 text-[12px] text-danger">
+            <span className="flex-1">
+              The target, LZ, staging or go-time changed after this plan was made — its times are out of date.
+            </span>
+            {canGenerate && (
+              <Button variant="outline" size="sm" disabled={pending} onClick={generate}>
+                Regenerate
+              </Button>
+            )}
+          </div>
+        )}
+
+        {stale && note && !outdated && (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-(--radius-control) border border-warn/40 bg-warn-soft px-3 py-2 text-[12px] text-warn">
             <span className="flex-1">The med plan template changed after this plan was made.</span>
             {canGenerate && (
@@ -146,6 +169,16 @@ export function FacilityPlan({
                     <option value="none">Don&apos;t list</option>
                   </Select>
                   {cat.note && cat.isDefault && <p className="mt-0.5 text-[11px] text-ink-faint">{cat.note}</p>}
+                  {cat.routeUrl && (
+                    <a
+                      href={cat.routeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-0.5 inline-block text-[11px] text-ink-faint underline-offset-2 hover:text-ink-muted hover:underline"
+                    >
+                      Check route in Google Maps ↗
+                    </a>
+                  )}
                 </div>
               </div>
             ))}
