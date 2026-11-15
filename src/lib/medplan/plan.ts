@@ -40,7 +40,8 @@ export type PlanSnapshot = {
   /** Everything except `facilities`, ready for the template. */
   context: TemplateContext;
   categories: SnapshotCategory[];
-  lz: { label: string; coords: string } | null;
+  /** name/address were added later; older snapshots only have label. */
+  lz: { label: string; coords: string; name?: string; address?: string } | null;
 };
 
 /** { [categoryId]: facilityId | "none" } */
@@ -86,30 +87,50 @@ export function resolvePicks(snapshot: PlanSnapshot, choices: FacilityChoices) {
   return picks;
 }
 
-/** Template rows for the picked facilities, in category order. */
-export function facilityRows(snapshot: PlanSnapshot, choices: FacilityChoices): TemplateContext[] {
+/** Template key for a category: its slug in camelCase ("trauma-center" → "traumaCenter"). */
+export function categoryKey(slug: string): string {
+  return slug.replace(/[^A-Za-z0-9]+([A-Za-z0-9])/g, (_, c: string) => c.toUpperCase()).replace(/[^A-Za-z0-9]/g, "");
+}
+
+/**
+ * Picked facilities for the template: `facilities` (category order) and
+ * `facility` keyed by category, for templates that lay categories out in
+ * their own order — {{#facility.hospital}}…{{/facility.hospital}}. An omitted
+ * category is simply absent, so its section is skipped.
+ */
+export function facilityContext(snapshot: PlanSnapshot, choices: FacilityChoices): TemplateContext {
   const picks = resolvePicks(snapshot, choices);
-  return snapshot.categories.flatMap((cat) => {
+  const lz = snapshot.lz;
+  const lzName = lz ? (lz.name ?? lz.label) : "";
+  const lzAddress = lz?.address ?? "";
+  const facilities: TemplateContext[] = [];
+  const facility: TemplateContext = {};
+  for (const cat of snapshot.categories) {
     const f = picks.get(cat.id);
-    if (!f) return [];
-    return [
-      {
-        categoryLabel: cat.label,
-        categoryName: cat.name,
-        isAero: cat.isAero,
-        name: f.name,
-        extras: f.extras,
-        address: f.address,
-        eta: f.eta,
-        etaShort: f.etaShort,
-        phone: f.phone,
-        air: f.air,
-        airMin: f.airMin,
-        lzLabel: cat.isAero && snapshot.lz ? snapshot.lz.label : "",
-        lzCoords: cat.isAero && snapshot.lz ? snapshot.lz.coords : "",
-      },
-    ];
-  });
+    if (!f) continue;
+    const aeroLz = cat.isAero && lz;
+    const row: TemplateContext = {
+      categoryLabel: cat.label,
+      categoryName: cat.name,
+      isAero: cat.isAero,
+      name: f.name,
+      extras: f.extras,
+      address: f.address,
+      eta: f.eta,
+      etaShort: f.etaShort,
+      phone: f.phone,
+      air: f.air,
+      airMin: f.airMin,
+      lzLabel: aeroLz ? lz.label : "",
+      lzName: aeroLz ? lzName : "",
+      lzAddress: aeroLz ? lzAddress : "",
+      lzDescription: aeroLz ? [lzName, lzAddress].filter((v, i, a) => v && a.indexOf(v) === i).join(" — ") : "",
+      lzCoords: aeroLz ? lz.coords : "",
+    };
+    facilities.push(row);
+    facility[categoryKey(cat.slug)] = row;
+  }
+  return { facilities, facility };
 }
 
 export type PickerCategory = {

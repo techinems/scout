@@ -25,7 +25,7 @@ import {
   NONE,
   TRAUMA_SLUG,
   buildPicker,
-  facilityRows,
+  facilityContext,
   parseChoices,
   parseSnapshot,
   type Candidate,
@@ -38,12 +38,19 @@ export type GenerateResult =
   | { ok: true; content: string; picker: PickerCategory[] }
   | { ok: false; error: string };
 
+/** LZ for the aeromedical rows. A map-picked LZ without a description stores its DDM as the address — skip that. */
+function lzSnapshot(l: { label: string; address: string; lat: number; lng: number }) {
+  const coords = toDDM(l.lat, l.lng);
+  const address = l.address === coords ? "" : displayAddress(l.address);
+  return { label: l.label || address || coords, name: l.label, address, coords };
+}
+
 /** Final note text: snapshot context + picked facilities, through the current template. */
 async function render(snapshot: PlanSnapshot, choices: FacilityChoices) {
   const { template, version } = await loadTemplate();
   const context = {
     ...snapshot.context,
-    facilities: facilityRows(snapshot, choices),
+    ...facilityContext(snapshot, choices),
     generatedAt: `${formatDateTime(new Date())} ${timezoneShort()}`,
   };
   return { content: renderWithFallback(template, context), templateVersion: version };
@@ -305,7 +312,7 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     version: 1,
     context,
     categories: snapshotCategories,
-    lz: lzs[0] ? { label: lzs[0].label || displayAddress(lzs[0].address), coords: toDDM(lzs[0].lat, lzs[0].lng) } : null,
+    lz: lzs[0] ? lzSnapshot(lzs[0]) : null,
   };
   const choices = parseChoices(mission.facilityChoices);
   const { content, templateVersion } = await render(snapshot, choices);

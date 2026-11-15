@@ -138,8 +138,20 @@ export const TEMPLATE_VARIABLES: { section: string; items: { name: string; doc: 
       { name: "phone", doc: "Facility phone" },
       { name: "air", doc: "Aeromedical request→landing estimate (full breakdown)" },
       { name: "airMin", doc: 'Aeromedical estimate, short: "25 min"' },
-      { name: "lzLabel", doc: "LZ label/address (aeromedical rows)" },
+      { name: "lzLabel", doc: "LZ label, or its address when unlabeled (aeromedical rows)" },
+      { name: "lzName / lzAddress", doc: "LZ label and description, separately (aeromedical rows)" },
+      { name: "lzDescription", doc: 'LZ name and address, e.g. "LZ Alpha — HS football field"' },
       { name: "lzCoords", doc: "DDM coords of the LZ (aeromedical rows)" },
+    ],
+  },
+  {
+    section: "{{#facility.<category>}} … {{/facility.<category>}} (one category, in your own order)",
+    items: [
+      {
+        name: "facility.hospital",
+        doc: "Category slug in camelCase: hospital, traumaCenter, aeromedical, veterinary, burnCenter…",
+      },
+      { name: "(fields)", doc: "Same fields as a {{#facilities}} row; skipped when the category isn't listed" },
     ],
   },
   {

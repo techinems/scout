@@ -24,10 +24,14 @@ type Node =
 
 const TAG = /\{\{(#|\/|\^)?\s*([\w.]+)\s*\}\}/g;
 
+/** Trim tag-only lines so {{#section}} / {{/section}} markers don't leave
+ * blank lines behind (mustache "standalone tag" behavior). */
+function stripStandaloneTags(template: string): string {
+  return template.replace(/^[ \t]*\{\{[#/^][\w.]+\}\}[ \t]*\r?\n/gm, (m) => m.trim());
+}
+
 function parse(template: string): Node[] {
-  // Trim tag-only lines so {{#section}} / {{/section}} markers don't leave
-  // blank lines behind (mustache "standalone tag" behavior).
-  const cleaned = template.replace(/^[ \t]*\{\{[#/^][\w.]+\}\}[ \t]*\r?\n/gm, (m) => m.trim());
+  const cleaned = stripStandaloneTags(template);
 
   const root: Node[] = [];
   const stack: { name: string; children: Node[] }[] = [{ name: "", children: root }];
@@ -68,11 +72,21 @@ function parse(template: string): Node[] {
   return root;
 }
 
+/** Resolve a name through the context stack; "a.b" walks into objects. */
 function lookup(name: string, contexts: TemplateContext[]): TemplateValue {
+  const [head, ...rest] = name === "." ? ["."] : name.split(".");
+  let value: TemplateValue = undefined;
   for (let i = contexts.length - 1; i >= 0; i--) {
-    if (name in contexts[i]) return contexts[i][name];
+    if (head in contexts[i]) {
+      value = contexts[i][head];
+      break;
+    }
   }
-  return undefined;
+  for (const key of rest) {
+    if (value === null || typeof value !== "object" || Array.isArray(value) || !(key in value)) return undefined;
+    value = (value as TemplateContext)[key];
+  }
+  return value;
 }
 
 function renderNodes(nodes: Node[], contexts: TemplateContext[]): string {
@@ -114,9 +128,16 @@ export function normalizeNewlines(text: string): string {
 
 /** Render the template to markdown-lite text. Throws on malformed templates. */
 export function renderTemplate(template: string, data: TemplateContext): string {
-  const rendered = renderNodes(parse(normalizeNewlines(template)), [data]);
-  // Collapse runs of 3+ newlines left behind by skipped sections.
-  return rendered.replace(/\n{3,}/g, "\n\n").trim() + "\n";
+  const normalized = normalizeNewlines(template);
+  const rendered = renderNodes(parse(normalized), [data]);
+  // Skipped sections leave their surrounding blank lines stacked up. Collapse
+  // runs down to the most consecutive blank lines the template itself uses
+  // (at least one), so deliberate double spacing survives.
+  const runs = stripStandaloneTags(normalized).match(/\n+/g) ?? [];
+  const maxNewlines = Math.max(2, ...runs.map((r) => r.length));
+  return (
+    rendered.replace(new RegExp(`\\n{${maxNewlines + 1},}`, "g"), "\n".repeat(maxNewlines)).trim() + "\n"
+  );
 }
 
 /** Strip markdown markers for plain-text output (share sheet, <pre> display). */
