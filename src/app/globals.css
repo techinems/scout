@@ -120,15 +120,3 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator {
 .medplan-preview b {
   font-weight: 700;
 }
-
-/* iOS Safari zooms the page into any focused field whose text is under
-   16px. On touch screens, give form fields 16px text so tapping one doesn't
-   zoom (pinch-zoom still works). Unlayered, so it wins over Tailwind's
-   text-* utilities on the controls. */
-@media (pointer: coarse) {
-  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
-  select,
-  textarea {
-    font-size: 16px;
-  }
-}
