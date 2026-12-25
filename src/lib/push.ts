@@ -29,7 +29,8 @@ export type PushPayload = {
 };
 
 /**
- * Send a push notification to every registered device of the given users.
+ * Send a push notification to every registered device of the given users,
+ * leaving out anyone inactive.
  * Dead subscriptions (410/404) are pruned. Failures never throw — push is
  * best-effort; the in-app timeline is the source of truth.
  */
@@ -37,7 +38,7 @@ export async function notifyUsers(userIds: string[], payload: PushPayload): Prom
   if (userIds.length === 0 || !ensureConfigured()) return;
 
   const subscriptions = await db.pushSubscription.findMany({
-    where: { userId: { in: userIds } },
+    where: { userId: { in: userIds }, user: { isActive: true } },
   });
 
   await Promise.allSettled(
@@ -60,21 +61,22 @@ export async function notifyUsers(userIds: string[], payload: PushPayload): Prom
   );
 }
 
-/** User ids linked (directly or by email) to personnel assigned to a mission. */
+/** Active users linked (directly or by email) to personnel assigned to a mission. */
 export async function missionUserIds(missionId: string, excludeUserId?: string): Promise<string[]> {
   const assignments = await db.missionAssignment.findMany({
     where: { missionId },
-    include: { personnel: { select: { userId: true, email: true } } },
+    include: { personnel: { select: { userId: true, email: true, user: { select: { isActive: true } } } } },
   });
 
   const ids = new Set<string>();
   const unlinkedEmails: string[] = [];
   for (const a of assignments) {
-    if (a.personnel.userId) ids.add(a.personnel.userId);
-    else if (a.personnel.email) unlinkedEmails.push(a.personnel.email.toLowerCase());
+    if (a.personnel.userId) {
+      if (a.personnel.user?.isActive) ids.add(a.personnel.userId);
+    } else if (a.personnel.email) unlinkedEmails.push(a.personnel.email.toLowerCase());
   }
   if (unlinkedEmails.length > 0) {
-    const users = await db.user.findMany({ where: { email: { in: unlinkedEmails } }, select: { id: true } });
+    const users = await db.user.findMany({ where: { email: { in: unlinkedEmails }, isActive: true }, select: { id: true } });
     for (const u of users) ids.add(u.id);
   }
   if (excludeUserId) ids.delete(excludeUserId);
