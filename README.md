@@ -59,10 +59,80 @@ values are ignored with a warning in the server log.
 - **Authorization**: roles and 1-to-N permissions live in Scout's own
   database, managed from **Administration** in the app. Emails listed in
   `ADMIN_EMAILS` receive the Administrator role on first login.
-- `AUTH_DISABLED=true` bypasses everything for local development only.
+- People are matched by their Keycloak user ID (`sub`), never by email. A
+  login whose address already belongs to a user with a different `sub` is
+  refused. If you have moved to a new realm, so everyone's `sub` has changed,
+  clear the old ones (`UPDATE "User" SET sub = NULL`) and each person gets
+  their account back at their next sign-in. That works only while the Userman
+  integration is off.
+- `AUTH_DISABLED=true` bypasses sign-in for local development only.
 
 Keycloak client settings: confidential client, standard flow, redirect URI
 `{APP_URL}/api/auth/callback`, post-logout redirect `{APP_URL}/login`.
+
+## Userman integration
+
+Optional. Userman is a separate roster and access hub that can create,
+update and deactivate Scout's users and set their roles. Without the settings
+below, none of this applies and `/api/userman/v1` answers 401.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `USERMAN_ENABLED` | off | `true` turns the integration on. |
+| `USERMAN_LOGIN_POLICY` | `legacy` | `strict` stops sign-in from creating users. |
+| `USERMAN_PROVISIONER_ROLE` | `userman-provisioner` | Realm role the caller must hold. |
+| `USERMAN_PRIMARY_DOMAIN` | none | Email domain of people who belong in Userman. |
+
+Calls need a client-credentials token from the realm in `KEYCLOAK_ISSUER`,
+from a service account holding the provisioner role. Session cookies and
+`AUTH_DISABLED` don't count.
+
+**What Userman writes.** On the users it manages: name, phone, email, badge
+number, roles, whether they are active, and whether they are on the roster
+(the `person` grant). Scout shows those read-only. A roster entry's callsign,
+title and agency stay Scout's, and so do entries for people outside Userman.
+Nobody is ever deleted: people who leave are deactivated, which signs them out
+at their next request.
+
+**Roles.** Each role has a permanent key, made from its name when it is
+created, and Userman grants roles by that key. Renaming a role is safe. Before
+deleting one, remove it from every team in Userman, because pushes that name a
+role Scout doesn't have are refused.
+
+**Signing in.** Under `legacy`, anyone with `KEYCLOAK_REQUIRED_ROLE` still
+gets a Scout user at first sign-in. Under `strict`, an unknown person gets an
+access request instead, listed in **Administration**, where it can be approved
+as a local user or rejected.
+
+**Emergency access.** Anyone whose sign-in address is in `ADMIN_EMAILS` has
+administrator permissions, and under `strict` can create the first
+administrator. For a managed user this applies per request and is never
+stored. It doesn't let a deactivated user in. Addresses come from Keycloak, so
+don't let people change theirs there without verifying it.
+
+**Before connecting**, run the report and fix what it lists, so nobody gets a
+second roster entry. It only reads, and works in the production container too:
+
+```bash
+npx tsx scripts/userman-report.ts
+```
+
+**Turning it off** makes managed users editable in Scout again. Anyone Userman
+deactivated stays deactivated until you set `"isActive"` on their `"User"` row
+back to `true` in the database.
+
+Provisioning changes, merges and access request decisions are recorded in the
+`AuditEvent` table.
+
+## Tests
+
+```bash
+npm test
+```
+
+The tests start a throwaway Postgres in Docker. To use a server you already
+have, set `TEST_POSTGRES_URL` to a login that may create databases. Either
+way they only touch databases they create, never the one in `.env`.
 
 ## Push notifications
 
@@ -70,7 +140,8 @@ Crew status changes notify everyone assigned to the mission via Web Push.
 Generate VAPID keys once (`npx web-push generate-vapid-keys`), set the env
 vars, and each user opts in per-device with the bell in the sidebar. On iOS
 (16.4+) the app must be added to the home screen first. Roster entries are
-linked to login accounts by email; that link routes the notifications.
+linked to login accounts by email, or by Userman where it is connected; that
+link routes the notifications.
 
 ## Deployment
 
