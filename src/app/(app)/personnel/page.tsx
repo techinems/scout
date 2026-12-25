@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { IconPlus } from "@/components/icons";
+import { isManaged } from "@/lib/userman/config";
 import { PersonnelForm } from "./personnel-form";
 import { PersonnelRowActions } from "./row-actions";
 
@@ -17,7 +18,7 @@ export default async function PersonnelPage() {
 
   const people = await db.personnel.findMany({
     orderBy: [{ isActive: "desc" }, { name: "asc" }],
-    include: { _count: { select: { assignments: true } } },
+    include: { _count: { select: { assignments: true } }, user: { select: { managedByUserman: true } } },
   });
 
   return (
@@ -68,6 +69,7 @@ export default async function PersonnelPage() {
                           {!p.isActive && <span className="ml-2 text-[11px] text-ink-faint">(inactive)</span>}
                         </p>
                         <p className="text-[12px] text-ink-faint">{p.agency}</p>
+                        {isManaged(p.user) && <p className="text-[11px] text-info">Managed in Userman</p>}
                       </div>
                       {p.callsign && (
                         <Badge tone="accent" dot={false} className="data">
@@ -95,6 +97,7 @@ export default async function PersonnelPage() {
                           phone: p.phone,
                           email: p.email,
                           isActive: p.isActive,
+                          managed: isManaged(p.user),
                         }}
                       />
                     </td>

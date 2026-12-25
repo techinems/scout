@@ -15,11 +15,13 @@ export function PhoneInput({
   defaultValue = "",
   placeholder = "(555) 555-0100",
   className,
+  disabled,
 }: {
   name: string;
   defaultValue?: string;
   placeholder?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   const [value, setValue] = useState(defaultValue);
 
@@ -32,6 +34,7 @@ export function PhoneInput({
       value={value}
       placeholder={placeholder}
       className={className}
+      disabled={disabled}
       onChange={(e) => {
         const el = e.target;
         const atEnd = el.selectionStart === el.value.length;

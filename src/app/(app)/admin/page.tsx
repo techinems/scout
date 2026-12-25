@@ -10,8 +10,10 @@ import { IconPlus } from "@/components/icons";
 import { PERMISSION_LABELS, type Permission } from "@/lib/rbac/permissions";
 import { formatDateTime } from "@/lib/format";
 import { DEFAULT_MEDPLAN_TEMPLATE, MEDPLAN_TEMPLATE_KEY } from "@/lib/medplan/default-template";
+import { isManaged, onPrimaryDomain, usermanConfig } from "@/lib/userman/config";
+import { AccessRequestList } from "./access-requests";
 import { RoleForm } from "./role-form";
-import { UserRolesForm } from "./user-roles";
+import { RoleChecklist, UserRolesForm } from "./user-roles";
 import { StatusTypeManager } from "./status-types";
 import { MedplanTemplateEditor } from "./medplan-template";
 
@@ -29,7 +31,7 @@ export default async function AdminPage() {
     ? await db.appSetting.findUnique({ where: { key: MEDPLAN_TEMPLATE_KEY } })
     : null;
 
-  const [roles, users, statusTypes] = await Promise.all([
+  const [roles, users, statusTypes, accessRequests] = await Promise.all([
     canRoles || canUsers
       ? db.role.findMany({
           orderBy: { name: "asc" },
@@ -38,6 +40,7 @@ export default async function AdminPage() {
       : [],
     canUsers
       ? db.user.findMany({
+          where: { mergedIntoId: null },
           orderBy: { name: "asc" },
           include: { roles: { include: { role: true } } },
         })
@@ -47,6 +50,9 @@ export default async function AdminPage() {
           orderBy: { sortOrder: "asc" },
           include: { _count: { select: { events: true } } },
         })
+      : [],
+    canUsers && usermanConfig.enabled
+      ? db.accessRequest.findMany({ where: { status: "PENDING" }, orderBy: { lastSeenAt: "desc" } })
       : [],
   ]);
 
@@ -65,7 +71,7 @@ export default async function AdminPage() {
             title="Roles & permissions"
             action={
               <Modal title="New role" trigger={<Button variant="ghost" size="sm"><IconPlus /> New role</Button>} wide>
-                <RoleForm />
+                <RoleForm usermanEnabled={usermanConfig.enabled} />
               </Modal>
             }
           />
@@ -100,6 +106,7 @@ export default async function AdminPage() {
                 <span className="data text-[12px] text-ink-faint">{role._count.users} users</span>
                 <Modal title={`Edit role — ${role.name}`} trigger={<Button variant="ghost" size="sm">Edit</Button>} wide>
                   <RoleForm
+                    usermanEnabled={usermanConfig.enabled}
                     initial={{
                       id: role.id,
                       name: role.name,
@@ -115,6 +122,22 @@ export default async function AdminPage() {
         </Card>
       )}
 
+      {accessRequests.length > 0 && (
+        <Card>
+          <CardHeader title="Access requests" />
+          <AccessRequestList
+            roles={roleOptions}
+            requests={accessRequests.map((r) => ({
+              id: r.id,
+              name: r.name || r.email || "Unknown",
+              email: r.email ?? "",
+              lastSeen: formatDateTime(r.lastSeenAt),
+              belongsInUserman: onPrimaryDomain(r.email),
+            }))}
+          />
+        </Card>
+      )}
+
       {canUsers && (
         <Card>
           <CardHeader title="Users" />
@@ -127,14 +150,24 @@ export default async function AdminPage() {
               {users.map((u) => (
                 <li key={u.id} className="flex items-center gap-4 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium">{u.name}</p>
+                    <p className="text-sm font-medium">
+                      {u.name}
+                      {!u.isActive && <span className="ml-2 text-[11px] text-ink-faint">(inactive)</span>}
+                    </p>
                     <p className="text-[12px] text-ink-faint">{u.email}</p>
+                    {usermanConfig.enabled && (
+                      <p className={`mt-0.5 text-[11px] ${isManaged(u) ? "text-info" : "text-ink-faint"}`}>
+                        {isManaged(u) ? "Managed in Userman" : "Not managed by Userman"}
+                      </p>
+                    )}
                   </div>
                   <div className="hidden flex-wrap justify-end gap-1 sm:flex">
                     {u.roles.length === 0 ? (
-                      <Badge tone="warn" dot={false}>
-                        No role
-                      </Badge>
+                      u.isActive && (
+                        <Badge tone="warn" dot={false}>
+                          No role
+                        </Badge>
+                      )
                     ) : (
                       u.roles.map((ur) => (
                         <Badge key={ur.roleId} tone="neutral" dot={false}>
@@ -146,13 +179,20 @@ export default async function AdminPage() {
                   <span className="data hidden text-[11px] text-ink-faint lg:block">
                     {u.lastLoginAt ? `Seen ${formatDateTime(u.lastLoginAt)}` : "Never signed in"}
                   </span>
-                  <Modal title={`Roles — ${u.name}`} trigger={<Button variant="ghost" size="sm">Edit roles</Button>}>
-                    <UserRolesForm
-                      userId={u.id}
-                      allRoles={roleOptions}
-                      currentRoleIds={u.roles.map((ur) => ur.roleId)}
-                    />
-                  </Modal>
+                  {isManaged(u) ? (
+                    <Modal title={`Roles — ${u.name}`} trigger={<Button variant="ghost" size="sm">View roles</Button>}>
+                      <p className="mb-4 text-[13px] text-ink-muted">Managed in Userman. Roles are changed there.</p>
+                      <RoleChecklist roles={roleOptions} selected={new Set(u.roles.map((ur) => ur.roleId))} />
+                    </Modal>
+                  ) : (
+                    <Modal title={`Roles — ${u.name}`} trigger={<Button variant="ghost" size="sm">Edit roles</Button>}>
+                      <UserRolesForm
+                        userId={u.id}
+                        allRoles={roleOptions}
+                        currentRoleIds={u.roles.map((ur) => ur.roleId)}
+                      />
+                    </Modal>
+                  )}
                 </li>
               ))}
             </ul>

@@ -2,17 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { db } from "@/lib/db";
 import { assertPermission } from "@/lib/auth/current-user";
 import { formatPhone } from "@/lib/phone";
+import { isManaged } from "@/lib/userman/config";
+import { userIdByEmail, withIdentityLock, type Tx } from "@/lib/userman/store";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 
-const schema = z.object({
-  id: z.string().optional(),
-  name: z.string().trim().min(1, "Name is required"),
+const scoutFields = z.object({
   callsign: z.string().trim().default(""),
   title: z.string().trim().default(""),
   agency: z.string().trim().default(""),
+});
+
+const schema = scoutFields.extend({
+  id: z.string().optional(),
+  name: z.string().trim().min(1, "Name is required"),
   phone: z.string().trim().default("").transform(formatPhone),
   email: z.string().trim().default(""),
 });
@@ -23,26 +27,55 @@ export async function savePersonnel(_prev: ActionResult | null, formData: FormDa
   } catch {
     return { ok: false, error: "You don't have permission to edit personnel." };
   }
-  const parsed = schema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
-  const { id, ...data } = parsed.data;
+  const form = Object.fromEntries(formData);
 
-  // Link to a login account by email so notifications reach this person.
-  const linkedUser = data.email
-    ? await db.user.findFirst({ where: { email: { equals: data.email, mode: "insensitive" } } })
-    : null;
-  const record = { ...data, userId: linkedUser?.id ?? null };
-
+  let result: ActionResult;
   try {
-    if (id) await db.personnel.update({ where: { id }, data: record });
-    else await db.personnel.create({ data: record });
+    // Under the lock, so a push can't take the entry over halfway through.
+    result = await withIdentityLock(async (tx): Promise<ActionResult> => {
+      const id = typeof form.id === "string" && form.id ? form.id : null;
+      const current = id ? await tx.personnel.findUnique({ where: { id }, include: { user: true } }) : null;
+      if (id && !current) return { ok: false, error: "Roster entry not found." };
+
+      // Userman writes the name and contact details; the rest is ours to edit.
+      if (current && isManaged(current.user)) {
+        await tx.personnel.update({ where: { id: current.id }, data: scoutFields.parse(form) });
+        return { ok: true };
+      }
+
+      const parsed = schema.safeParse(form);
+      if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+      const { name, callsign, title, agency, phone, email } = parsed.data;
+      const record = { name, callsign, title, agency, phone, email };
+
+      // An entry keeps the account it has unless its address changes.
+      const sameEmail = current?.email.toLowerCase() === email.toLowerCase();
+      const userId = current?.userId && sameEmail ? current.userId : await accountFor(tx, email);
+
+      if (current) await tx.personnel.update({ where: { id: current.id }, data: { ...record, userId } });
+      else await tx.personnel.create({ data: { ...record, userId } });
+      return { ok: true };
+    });
   } catch {
     return { ok: false, error: "That login account is already linked to another roster entry." };
   }
 
-  revalidatePath("/personnel");
-  return { ok: true };
+  if (result.ok) revalidatePath("/personnel");
+  return result;
 }
+
+/**
+ * The login account with an address, so notifications reach this person. Not
+ * a managed one: whether they are on the roster is for Userman to say, and it
+ * links the entry itself when they are.
+ */
+async function accountFor(tx: Tx, email: string): Promise<string | null> {
+  const userId = email ? await userIdByEmail(tx, email) : null;
+  if (!userId) return null;
+  return isManaged(await tx.user.findUnique({ where: { id: userId } })) ? null : userId;
+}
+
+const MANAGED = "This person's place on the roster is managed in Userman.";
 
 export async function setPersonnelActive(id: string, isActive: boolean): Promise<ActionResult> {
   try {
@@ -50,7 +83,13 @@ export async function setPersonnelActive(id: string, isActive: boolean): Promise
   } catch {
     return { ok: false, error: "No permission." };
   }
-  await db.personnel.update({ where: { id }, data: { isActive } });
+  const managed = await withIdentityLock(async (tx) => {
+    const entry = await tx.personnel.findUnique({ where: { id }, include: { user: true } });
+    if (isManaged(entry?.user)) return true;
+    await tx.personnel.update({ where: { id }, data: { isActive } });
+    return false;
+  });
+  if (managed) return { ok: false, error: MANAGED };
   revalidatePath("/personnel");
   return { ok: true };
 }
@@ -61,7 +100,13 @@ export async function deletePersonnel(id: string): Promise<ActionResult> {
   } catch {
     return { ok: false, error: "No permission." };
   }
-  await db.personnel.delete({ where: { id } });
+  const managed = await withIdentityLock(async (tx) => {
+    const entry = await tx.personnel.findUnique({ where: { id }, include: { user: true } });
+    if (isManaged(entry?.user)) return true;
+    await tx.personnel.delete({ where: { id } });
+    return false;
+  });
+  if (managed) return { ok: false, error: MANAGED };
   revalidatePath("/personnel");
   return { ok: true };
 }

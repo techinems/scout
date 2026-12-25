@@ -16,12 +16,16 @@ export type PersonnelFormData = {
   agency: string;
   phone: string;
   email: string;
+  /** Userman writes name, phone and email; they are read-only here. */
+  managed: boolean;
 };
 
 export function PersonnelForm({ initial, agencies }: { initial?: PersonnelFormData; agencies: string[] }) {
-  // Keep a stored agency selectable even if it was later removed from the list.
+  // Keep a stored agency selectable even if it was later removed from the
+  // list, or never set (as on entries Userman creates).
   const agencyOptions =
-    initial?.agency && !agencies.includes(initial.agency) ? [...agencies, initial.agency] : agencies;
+    initial && !agencies.includes(initial.agency) ? [...agencies, initial.agency] : agencies;
+  const managed = initial?.managed ?? false;
   const { close } = useModal();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(savePersonnel, null);
 
@@ -32,10 +36,15 @@ export function PersonnelForm({ initial, agencies }: { initial?: PersonnelFormDa
   return (
     <form action={formAction} className="space-y-4">
       {initial && <input type="hidden" name="id" value={initial.id} />}
+      {managed && (
+        <p className="text-left text-[12px] whitespace-normal text-ink-faint">
+          Managed in Userman. Name, phone and email are changed there; callsign, title and agency are changed here.
+        </p>
+      )}
 
       <div className="grid grid-cols-[1fr_110px] gap-3">
         <Field label="Name">
-          <Input name="name" defaultValue={initial?.name} placeholder="Jordan Reyes" required />
+          <Input name="name" defaultValue={initial?.name} placeholder="Jordan Reyes" required disabled={managed} />
         </Field>
         <Field label="Callsign">
           <Input name="callsign" defaultValue={initial?.callsign} placeholder="MED-3" className="data" />
@@ -50,7 +59,7 @@ export function PersonnelForm({ initial, agencies }: { initial?: PersonnelFormDa
           <Select name="agency" defaultValue={initial?.agency ?? agencyOptions[0]}>
             {agencyOptions.map((a) => (
               <option key={a} value={a}>
-                {a}
+                {a || "—"}
               </option>
             ))}
           </Select>
@@ -59,10 +68,16 @@ export function PersonnelForm({ initial, agencies }: { initial?: PersonnelFormDa
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="Phone">
-          <PhoneInput name="phone" defaultValue={initial?.phone} />
+          <PhoneInput name="phone" defaultValue={initial?.phone} disabled={managed} />
         </Field>
         <Field label="Email">
-          <Input name="email" type="email" defaultValue={initial?.email} placeholder="jreyes@example.org" />
+          <Input
+            name="email"
+            type="email"
+            defaultValue={initial?.email}
+            placeholder="jreyes@example.org"
+            disabled={managed}
+          />
         </Field>
       </div>
 

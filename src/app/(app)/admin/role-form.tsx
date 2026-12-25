@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { useModal } from "@/components/ui/modal";
@@ -17,10 +17,11 @@ export type RoleData = {
   permissions: string[];
 };
 
-export function RoleForm({ initial }: { initial?: RoleData }) {
+export function RoleForm({ initial, usermanEnabled }: { initial?: RoleData; usermanEnabled: boolean }) {
   const { close } = useModal();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(saveRole, null);
   const [deleting, startDelete] = useTransition();
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (state?.ok) close();
@@ -63,6 +64,7 @@ export function RoleForm({ initial }: { initial?: RoleData }) {
       </div>
 
       {state && !state.ok && <p className="text-[13px] text-danger">{state.error}</p>}
+      {deleteError && <p className="text-[13px] text-danger">{deleteError}</p>}
 
       <div className="flex items-center justify-between pt-1">
         {initial && !initial.isSystem ? (
@@ -72,10 +74,14 @@ export function RoleForm({ initial }: { initial?: RoleData }) {
             size="sm"
             disabled={deleting}
             onClick={() => {
-              if (confirm(`Delete role "${initial.name}"? Users holding it lose its permissions.`)) {
+              const warning = usermanEnabled
+                ? "\n\nFirst remove it from every team in Userman. Userman's updates for anyone still given a deleted role are rejected."
+                : "";
+              if (confirm(`Delete role "${initial.name}"? Users holding it lose its permissions.${warning}`)) {
                 startDelete(async () => {
-                  await deleteRole(initial.id);
-                  close();
+                  const res = await deleteRole(initial.id, usermanEnabled);
+                  if (res.ok) close();
+                  else setDeleteError(res.error);
                 });
               }
             }}

@@ -5,7 +5,7 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
 }
 
 const controlBase =
-  "w-full rounded-(--radius-control) border border-edge bg-surface-2 px-3 text-sm text-ink placeholder:text-ink-faint focus:border-edge-strong transition-colors";
+  "w-full rounded-(--radius-control) border border-edge bg-surface-2 px-3 text-sm text-ink placeholder:text-ink-faint focus:border-edge-strong transition-colors disabled:cursor-not-allowed disabled:opacity-60";
 
 export function Input({ className, ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input className={cn(controlBase, "h-9", className)} {...props} />;

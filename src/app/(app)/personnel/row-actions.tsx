@@ -21,28 +21,32 @@ export function PersonnelRowActions({
       <Modal title="Edit personnel" trigger={<Button variant="ghost" size="sm">Edit</Button>}>
         <PersonnelForm initial={person} agencies={agencies} />
       </Modal>
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={pending}
-        onClick={() => startTransition(async () => { await setPersonnelActive(person.id, !person.isActive); })}
-      >
-        {person.isActive ? "Deactivate" : "Reactivate"}
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        disabled={pending}
-        className="!text-ink-faint hover:!text-danger"
-        onClick={() => {
-          if (confirm(`Delete "${person.name}"? Mission assignments will be removed too.`)) {
-            startTransition(async () => { await deletePersonnel(person.id); });
-          }
-        }}
-        aria-label="Delete personnel"
-      >
-        <IconTrash />
-      </Button>
+      {!person.managed && (
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={pending}
+            onClick={() => startTransition(async () => { await setPersonnelActive(person.id, !person.isActive); })}
+          >
+            {person.isActive ? "Deactivate" : "Reactivate"}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={pending}
+            className="!text-ink-faint hover:!text-danger"
+            onClick={() => {
+              if (confirm(`Delete "${person.name}"? Mission assignments will be removed too.`)) {
+                startTransition(async () => { await deletePersonnel(person.id); });
+              }
+            }}
+            aria-label="Delete personnel"
+          >
+            <IconTrash />
+          </Button>
+        </>
+      )}
     </div>
   );
 }
