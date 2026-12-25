@@ -52,7 +52,13 @@ export async function GET(request: NextRequest) {
       return NextResponse.redirect(new URL("/login?error=noemail", authConfig.appUrl));
     }
 
-    await syncUserFromLogin({ sub: claims.sub, email, name });
+    const login = await syncUserFromLogin({ issuer: claims.iss, sub: claims.sub, email, name });
+    if (!login.ok) {
+      const denied = NextResponse.redirect(new URL(`/login?error=${login.reason}`, authConfig.appUrl));
+      // Whatever session this browser still holds isn't this person's.
+      denied.cookies.delete(SESSION_COOKIE);
+      return denied;
+    }
 
     const sealed = await sealSession({
       sub: claims.sub,

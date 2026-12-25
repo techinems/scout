@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { authConfig } from "@/lib/auth/config";
+import { getCurrentUser } from "@/lib/auth/current-user";
 import { readSessionCookie } from "@/lib/auth/session";
 import { LogoMark } from "@/components/logo";
 import { appConfig } from "@/lib/app-config";
@@ -12,6 +13,11 @@ const ERRORS: Record<string, string> = {
   oidc: "Sign-in failed. Try again or contact the administrator.",
   claims: "The identity provider returned an unusable response.",
   noemail: "Your account has no email address configured.",
+  pending:
+    "Your account isn't set up in Scout yet. Your request to join has been recorded, and an administrator will review it.",
+  conflict:
+    "Another Scout account already uses your email address, so you can't be signed in. Contact the team administrator.",
+  inactive: "Your Scout account isn't active. Contact the team administrator if you think it should be.",
 };
 
 export default async function LoginPage({
@@ -19,8 +25,10 @@ export default async function LoginPage({
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
-  if (authConfig.disabled || (await readSessionCookie())) redirect("/");
-  const { error } = await searchParams;
+  // Only a session that still belongs to an active user goes back in. Going by
+  // the cookie alone would bounce a deactivated user between here and "/".
+  if (authConfig.disabled || (await getCurrentUser())) redirect("/");
+  const { error = (await readSessionCookie()) ? "inactive" : undefined } = await searchParams;
   const message = error ? (ERRORS[error] ?? ERRORS.oidc) : null;
 
   return (
