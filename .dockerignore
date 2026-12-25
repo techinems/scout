@@ -16,3 +16,7 @@ src/generated
 .claude
 *.log
 .DS_Store
+
+# Tests run outside the image
+tests
+vitest.config.mts
