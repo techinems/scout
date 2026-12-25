@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { assertPermission } from "@/lib/auth/current-user";
 import { isPermission } from "@/lib/rbac/permissions";
+import { newRoleSlug } from "@/lib/rbac/role-slug";
 import { normalizeNewlines, renderTemplate } from "@/lib/medplan/template";
 import { SAMPLE_CONTEXT } from "@/lib/medplan/sample-context";
 import { MEDPLAN_TEMPLATE_KEY } from "@/lib/medplan/default-template";
@@ -35,9 +36,10 @@ export async function saveRole(_prev: ActionResult | null, formData: FormData): 
   const { id, name, description } = parsed.data;
 
   try {
+    // The slug is set once and survives renames.
     const role = id
       ? await db.role.update({ where: { id }, data: { name, description } })
-      : await db.role.create({ data: { name, description } });
+      : await db.role.create({ data: { name, description, slug: await newRoleSlug(db, name) } });
 
     await db.rolePermission.deleteMany({ where: { roleId: role.id } });
     if (permissions.length > 0) {

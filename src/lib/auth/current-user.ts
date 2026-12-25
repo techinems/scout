@@ -26,7 +26,7 @@ async function loadUser(email: string): Promise<CurrentUser | null> {
     roles.push(ur.role.name);
     for (const rp of ur.role.permissions) permissions.add(rp.permission as Permission);
   }
-  return { id: user.id, email: user.email, name: user.name, roles, permissions };
+  return { id: user.id, email: user.email ?? email, name: user.name, roles, permissions };
 }
 
 /** Ensure the synthetic dev user exists and holds Administrator. */

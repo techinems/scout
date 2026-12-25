@@ -11,24 +11,48 @@ datasource db {
 
 model User {
   id          String    @id @default(cuid())
-  /// Keycloak `sub` claim. Null only for the synthetic dev user.
+  /// Keycloak `sub` claim: the join key for sign-in, sessions and Userman.
+  /// Null for the synthetic dev user and for users merged into another.
   sub         String?   @unique
-  email       String    @unique
+  /// Null once merged away, or when Userman holds no address for the person.
+  email       String?   @unique
+  /// Display name. Kept in step with firstName/lastName when those are set.
   name        String
+  firstName   String?
+  lastName    String?
+  phone       String?
+  badgeNumber String?
+  /// Inactive users are treated as signed out, even with a valid cookie.
+  isActive    Boolean   @default(true)
   createdAt   DateTime  @default(now())
   lastLoginAt DateTime?
 
-  roles          UserRole[]
-  missionsMade   Mission[]     @relation("MissionCreatedBy")
-  notesGenerated MissionNote[]
+  /// Userman writes this user's name, contact details and roles.
+  managedByUserman Boolean   @default(false)
+  /// `source.version` of the last applied push: a millisecond timestamp.
+  usermanVersion   BigInt?
+  lastPushedAt     DateTime?
+  /// Set on a user folded into another. The row is kept as a record.
+  mergedIntoId     String?
+  mergedInto       User?     @relation("UserMergedInto", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  absorbed         User[]    @relation("UserMergedInto")
+
+  roles             UserRole[]
+  missionsMade      Mission[]          @relation("MissionCreatedBy")
+  notesGenerated    MissionNote[]
   personnel         Personnel?
   pushSubscriptions PushSubscription[]
   statusEvents      CrewStatusEvent[]
+
+  @@index([mergedIntoId])
 }
 
 model Role {
   id          String  @id @default(cuid())
   name        String  @unique
+  /// Permanent key, generated once from the name. Userman's grants refer to
+  /// it, so a rename never changes it.
+  slug        String  @unique
   description String  @default("")
   /// System roles (e.g. Administrator) cannot be deleted from the UI.
   isSystem    Boolean @default(false)
@@ -55,6 +79,46 @@ model UserRole {
   role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@id([userId, roleId])
+}
+
+enum AccessRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+/// Someone who signed in under the strict policy without a Scout user.
+/// One row per identity, updated on repeat attempts.
+model AccessRequest {
+  id          String              @id @default(cuid())
+  issuer      String
+  sub         String
+  email       String?
+  name        String?
+  status      AccessRequestStatus @default(PENDING)
+  firstSeenAt DateTime            @default(now())
+  lastSeenAt  DateTime            @default(now())
+  decidedAt   DateTime?
+
+  @@unique([issuer, sub])
+  @@index([status, lastSeenAt])
+}
+
+/// Provisioning changes, merges and access request decisions. Ids are plain
+/// strings, not relations, so the log outlives what it describes.
+model AuditEvent {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  /// "userman", or the id of the Scout user who acted.
+  actor     String
+  /// e.g. "user.update", "user.merge", "access-request.approve".
+  action    String
+  /// The user or access request acted on.
+  targetId  String
+  details   Json     @default("{}")
+
+  @@index([targetId, createdAt])
+  @@index([createdAt])
 }
 
 // ─── Facilities ─────────────────────────────────────────────────────

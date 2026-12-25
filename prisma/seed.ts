@@ -13,12 +13,16 @@ const db = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
 
-async function upsertRole(name: string, description: string, permissions: string[], isSystem = true) {
-  const role = await db.role.upsert({
-    where: { name },
-    update: { description, isSystem },
-    create: { name, description, isSystem },
-  });
+/**
+ * System roles are found by their permanent slug. The name is only a fallback
+ * for a role somebody created by hand under a system role's name.
+ */
+async function upsertRole(slug: string, name: string, description: string, permissions: string[], isSystem = true) {
+  const existing =
+    (await db.role.findUnique({ where: { slug } })) ?? (await db.role.findUnique({ where: { name } }));
+  const role = existing
+    ? await db.role.update({ where: { id: existing.id }, data: { description, isSystem } })
+    : await db.role.create({ data: { slug, name, description, isSystem } });
   await db.rolePermission.deleteMany({ where: { roleId: role.id } });
   await db.rolePermission.createMany({
     data: permissions.map((permission) => ({ roleId: role.id, permission })),
@@ -153,13 +157,20 @@ async function normalizePhones() {
 
 async function main() {
   console.log("Seeding roles…");
-  await upsertRole("Administrator", "Full access to everything, including role management.", ALL_PERMISSIONS);
   await upsertRole(
+    "administrator",
+    "Administrator",
+    "Full access to everything, including role management.",
+    ALL_PERMISSIONS,
+  );
+  await upsertRole(
+    "team-member",
     "Team Member",
     "Operational access: missions, facilities, roster, note generation.",
     ALL_PERMISSIONS.filter((p) => !p.startsWith("admin.") && p !== "status.configure" && p !== "note.configure"),
   );
   await upsertRole(
+    "observer",
     "Observer",
     "Read-only access.",
     ALL_PERMISSIONS.filter((p) => p.endsWith(".view")),
