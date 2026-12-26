@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { assertPermission } from "@/lib/auth/current-user";
 import { formatPhone } from "@/lib/phone";
+import { moveRosterHistory, ROSTER_HISTORY } from "@/lib/roster-merge";
 import { isManaged } from "@/lib/userman/config";
-import { userIdByEmail, withIdentityLock, type Tx } from "@/lib/userman/store";
+import { audit, userIdByEmail, withIdentityLock, type Tx } from "@/lib/userman/store";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 
 const scoutFields = z.object({
@@ -109,4 +110,73 @@ export async function deletePersonnel(id: string): Promise<ActionResult> {
   if (managed) return { ok: false, error: MANAGED };
   revalidatePath("/personnel");
   return { ok: true };
+}
+
+/**
+ * Fold a duplicate roster entry into another and delete it. Only an entry
+ * without a login account can go: two accounts are two sign-ins, which is
+ * more than a roster edit can settle.
+ */
+export async function mergePersonnel(dropId: string, keepId: string): Promise<ActionResult> {
+  let actor: string;
+  try {
+    actor = (await assertPermission("personnel.edit")).id;
+  } catch {
+    return { ok: false, error: "You don't have permission to edit personnel." };
+  }
+  if (dropId === keepId) return { ok: false, error: "Choose a different entry to keep." };
+
+  let result: ActionResult;
+  try {
+    result = await withIdentityLock(async (tx): Promise<ActionResult> => {
+      // Holds off mission edits, so nobody is assigned to the entry between
+      // moving its missions and deleting it.
+      await tx.$queryRaw`SELECT "id" FROM "Personnel" WHERE "id" IN (${dropId}, ${keepId}) ORDER BY "id" FOR UPDATE`;
+      const drop = await tx.personnel.findUnique({ where: { id: dropId }, include: ROSTER_HISTORY });
+      const keep = await tx.personnel.findUnique({ where: { id: keepId }, include: { ...ROSTER_HISTORY, user: true } });
+      if (!drop || !keep) return { ok: false, error: "Roster entry not found. Reload the page and try again." };
+      if (drop.userId) {
+        return { ok: false, error: `${drop.name} has a login account. Merge the other entry into this one instead.` };
+      }
+
+      await moveRosterHistory(tx, { keep, drop });
+      await tx.personnel.delete({ where: { id: drop.id } });
+      await tx.personnel.update({
+        where: { id: keep.id },
+        data: {
+          callsign: keep.callsign || drop.callsign,
+          title: keep.title || drop.title,
+          agency: keep.agency || drop.agency,
+          // Contact details and being on the roster are Userman's to say.
+          ...(isManaged(keep.user)
+            ? {}
+            : {
+                phone: keep.phone || drop.phone,
+                email: keep.email || drop.email,
+                isActive: keep.isActive || drop.isActive,
+              }),
+        },
+      });
+
+      const { assignments, medicalDirections, ...entry } = drop;
+      await audit(tx, {
+        actor,
+        action: "personnel.merge",
+        targetId: keep.id,
+        // Enough to put it back by hand, since the entry is gone.
+        details: {
+          deleted: entry,
+          assignments: assignments.map(({ missionId, crewId, role }) => ({ missionId, crewId, role })),
+          directed: medicalDirections.map((d) => d.missionId),
+        },
+      });
+      return { ok: true };
+    });
+  } catch (err) {
+    console.error("[personnel] merge failed:", err);
+    return { ok: false, error: "The entries couldn't be merged. Nothing was changed." };
+  }
+
+  if (result.ok) revalidatePath("/personnel");
+  return result;
 }

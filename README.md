@@ -117,12 +117,17 @@ second roster entry. It only reads, and works in the production container too:
 npx tsx scripts/userman-report.ts
 ```
 
+**Duplicates.** If somebody ends up on the roster twice, use **Merge** on the
+entry without a login account, in **Personnel**. Its missions move to the entry
+you keep, and it is deleted. Two login accounts for one person are merged in
+Userman instead.
+
 **Turning it off** makes managed users editable in Scout again. Anyone Userman
 deactivated stays deactivated until you set `"isActive"` on their `"User"` row
 back to `true` in the database.
 
 Provisioning changes, merges and access request decisions are recorded in the
-`AuditEvent` table.
+`AuditEvent` table. A roster merge records what it deleted.
 
 ## Tests
 

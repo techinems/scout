@@ -1,4 +1,5 @@
 import "server-only";
+import { moveRosterHistory, ROSTER_HISTORY } from "@/lib/roster-merge";
 import { settleAccessRequests } from "./access-requests";
 import { audit, type Tx } from "./store";
 
@@ -81,9 +82,8 @@ function later<T extends bigint | Date>(a: T | null, b: T | null): T | null {
  * again.
  */
 async function mergeRosterEntries(tx: Tx, survivorId: string, absorbedId: string, active: boolean) {
-  const include = { assignments: true, medicalDirections: true };
-  const keep = await tx.personnel.findUnique({ where: { userId: survivorId }, include });
-  const drop = await tx.personnel.findUnique({ where: { userId: absorbedId }, include });
+  const keep = await tx.personnel.findUnique({ where: { userId: survivorId }, include: ROSTER_HISTORY });
+  const drop = await tx.personnel.findUnique({ where: { userId: absorbedId }, include: ROSTER_HISTORY });
   if (!drop) return null;
   if (!keep) {
     await tx.personnel.update({
@@ -93,24 +93,7 @@ async function mergeRosterEntries(tx: Tx, survivorId: string, absorbedId: string
     return { moved: drop.id };
   }
 
-  // A mission can list someone once: where both are on it, the survivor's
-  // place stays, filled in with whatever only the other one said.
-  for (const theirs of drop.assignments) {
-    const ours = keep.assignments.find((a) => a.missionId === theirs.missionId);
-    if (ours) {
-      await tx.missionAssignment.delete({ where: { id: theirs.id } });
-      await tx.missionAssignment.update({
-        where: { id: ours.id },
-        data: { crewId: ours.crewId ?? theirs.crewId, role: ours.role || theirs.role },
-      });
-    } else {
-      await tx.missionAssignment.update({ where: { id: theirs.id }, data: { personnelId: keep.id } });
-    }
-  }
-  const directed = keep.medicalDirections.map((d) => d.missionId);
-  await tx.missionMedicalDirector.deleteMany({ where: { personnelId: drop.id, missionId: { in: directed } } });
-  await tx.missionMedicalDirector.updateMany({ where: { personnelId: drop.id }, data: { personnelId: keep.id } });
-
+  await moveRosterHistory(tx, { keep, drop });
   await tx.personnel.update({ where: { id: drop.id }, data: { userId: null, isActive: false, email: "" } });
   await tx.personnel.update({
     where: { id: keep.id },

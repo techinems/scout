@@ -21,6 +21,20 @@ export default async function PersonnelPage() {
     include: { _count: { select: { assignments: true } }, user: { select: { managedByUserman: true } } },
   });
 
+  const mergeTargets = people.map((p) => ({
+    id: p.id,
+    name: p.name,
+    detail: [
+      p.callsign,
+      p.email || "no email",
+      `${p._count.assignments} mission${p._count.assignments === 1 ? "" : "s"}`,
+      isManaged(p.user) ? "managed in Userman" : p.userId ? "has a login" : "",
+      p.isActive ? "" : "inactive",
+    ]
+      .filter(Boolean)
+      .join(", "),
+  }));
+
   return (
     <div className="space-y-6">
       <header className="flex items-end justify-between gap-4">
@@ -72,7 +86,7 @@ export default async function PersonnelPage() {
                         {isManaged(p.user) && <p className="text-[11px] text-info">Managed in Userman</p>}
                       </div>
                       {p.callsign && (
-                        <Badge tone="accent" dot={false} className="data">
+                        <Badge tone="accent" dot={false} className="data whitespace-nowrap">
                           {p.callsign}
                         </Badge>
                       )}
@@ -85,9 +99,10 @@ export default async function PersonnelPage() {
                   </td>
                   <td className="data px-3 py-3 text-right text-ink-muted">{p._count.assignments}</td>
                   {canEdit && (
-                    <td className="whitespace-nowrap px-3 py-3 text-right">
+                    <td className="px-3 py-3 text-right sm:whitespace-nowrap">
                       <PersonnelRowActions
                         agencies={appConfig.agencies}
+                        mergeTargets={p.userId ? [] : mergeTargets.filter((t) => t.id !== p.id)}
                         person={{
                           id: p.id,
                           name: p.name,

@@ -113,7 +113,7 @@ model AuditEvent {
   actor     String
   /// e.g. "user.update", "user.merge", "access-request.approve".
   action    String
-  /// The user or access request acted on.
+  /// The user, roster entry or access request acted on.
   targetId  String
   details   Json     @default("{}")
 
