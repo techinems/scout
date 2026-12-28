@@ -383,6 +383,9 @@ export function AssignmentForm({
 }) {
   const { close } = useModal();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(saveAssignment, null);
+  // With one crew, somebody new is almost certainly joining it. Somebody
+  // already assigned keeps what they have, "Unassigned" included.
+  const defaultCrewId = initial ? initial.crewId : crews.length === 1 ? crews[0].id : "";
 
   useEffect(() => {
     if (state?.ok) close();
@@ -420,7 +423,7 @@ export function AssignmentForm({
           <Input name="role" defaultValue={initial?.role} placeholder="Crew lead, Medic…" />
         </Field>
         <Field label="Crew">
-          <Select name="crewId" defaultValue={initial?.crewId ?? ""}>
+          <Select name="crewId" defaultValue={defaultCrewId}>
             <option value="">Unassigned</option>
             {crews.map((c) => (
               <option key={c.id} value={c.id}>
