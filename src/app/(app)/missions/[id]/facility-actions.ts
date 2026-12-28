@@ -78,7 +78,7 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     include: {
       // Same order as the mission page, so both pick the same TARGET.
       locations: { orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
-      crews: { orderBy: { sortOrder: "asc" }, include: { vehicle: true, members: { include: { personnel: true } } } },
+      crews: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }], include: { vehicle: true, members: { include: { personnel: true } } } },
       assignments: { include: { personnel: true } },
       vehicles: { include: { vehicle: true } },
       medicalDirectors: { include: { personnel: true }, orderBy: { createdAt: "asc" } },

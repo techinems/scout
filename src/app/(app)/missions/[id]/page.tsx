@@ -52,7 +52,8 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
     include: {
       locations: { orderBy: [{ kind: "asc" }, { sortOrder: "asc" }] },
       crews: {
-        orderBy: { sortOrder: "asc" },
+        // Ids grow over time, so a renamed crew keeps its place.
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
         include: {
           vehicle: true,
           members: { include: { personnel: true } },
@@ -266,7 +267,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
                 <div key={crew.id} className="rounded-(--radius-control) border border-edge bg-surface-2">
                   <div className="flex items-center gap-2.5 border-b border-edge px-3 py-2">
                     <span className="text-sm font-semibold">{crew.name}</span>
-                    {crew.vehicle && (
+                    {crew.vehicle && crew.vehicle.designator !== crew.name && (
                       <Badge tone="info" dot={false} className="data">
                         {crew.vehicle.designator}
                       </Badge>

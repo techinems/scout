@@ -324,16 +324,30 @@ export async function removeAssignment(missionId: string, assignmentId: string):
 
 // ─── Vehicles on mission ────────────────────────────────────────────
 
+/**
+ * Each vehicle starts out with a crew named after it, linked like any other,
+ * so it can be renamed, moved to another vehicle or removed from then on.
+ */
 export async function addMissionVehicle(missionId: string, vehicleId: string): Promise<ActionResult> {
   try {
     await assertPermission("mission.edit");
   } catch {
     return { ok: false, error: "No permission." };
   }
-  await db.missionVehicle.upsert({
-    where: { missionId_vehicleId: { missionId, vehicleId } },
-    update: {},
-    create: { missionId, vehicleId },
+  const vehicle = await db.vehicle.findUnique({ where: { id: vehicleId }, select: { designator: true } });
+  if (!vehicle) return { ok: false, error: "Vehicle not found." };
+
+  await db.$transaction(async (tx) => {
+    const added = await tx.missionVehicle.createMany({ data: { missionId, vehicleId }, skipDuplicates: true });
+    if (added.count === 0) return; // Already on the mission.
+
+    // Taking a vehicle off leaves its crew behind, so adding it back finds it.
+    const waiting = await tx.missionCrew.findFirst({
+      where: { missionId, vehicleId: null, name: vehicle.designator },
+      orderBy: { id: "asc" },
+    });
+    if (waiting) await tx.missionCrew.update({ where: { id: waiting.id }, data: { vehicleId } });
+    else await tx.missionCrew.create({ data: { missionId, name: vehicle.designator, vehicleId } });
   });
   revalidatePath(`/missions/${missionId}`);
   return { ok: true };
