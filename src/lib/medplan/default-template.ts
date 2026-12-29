@@ -131,7 +131,7 @@ export const TEMPLATE_VARIABLES: { section: string; items: { name: string; doc: 
       { name: "categoryName", doc: "Full category name (used as the section heading)" },
       { name: "categoryLabel", doc: "Category note label (TRAUMA, AIR, …)" },
       { name: "isAero", doc: "True on aeromedical rows — pair with {{^isAero}} for others" },
-      { name: "name", doc: "Facility name" },
+      { name: "name", doc: 'Facility name. A trauma center below Level I adds "(Level II, not Level I)"' },
       { name: "extras", doc: '"Lvl I, helipad" style qualifiers' },
       { name: "address", doc: "Facility address" },
       { name: "eta", doc: "Drive time / distance (or straight-line)" },

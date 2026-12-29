@@ -179,6 +179,7 @@ export async function generateFacilityPlan(missionId: string, leaveBlank: string
         id: f.id,
         name: f.name,
         categorySlug: f.category.slug,
+        traumaLevel: f.traumaLevel,
         extras: [f.traumaLevel && `Lvl ${f.traumaLevel}`, f.hasHelipad && "helipad"].filter(Boolean).join(", "),
         address: displayAddress(f.address),
         eta:

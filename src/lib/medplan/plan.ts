@@ -16,6 +16,8 @@ export type Candidate = {
   name: string;
   /** Slug of the facility's own category (a Hospital-row candidate may be a trauma center). */
   categorySlug: string;
+  /** "I", "II", "III" or "" (older snapshots lack it; see traumaLevel). */
+  traumaLevel?: string;
   extras: string;
   address: string;
   phone: string;
@@ -92,6 +94,17 @@ export function resolvePicks(snapshot: PlanSnapshot, choices: FacilityChoices) {
   return picks;
 }
 
+/** A candidate's trauma level, read from its qualifiers in older snapshots. */
+function traumaLevel(c: Candidate): string {
+  return c.traumaLevel ?? c.extras.match(/^Lvl (\w+)/)?.[1] ?? "";
+}
+
+/** "Level II, not Level I" for a listed trauma center that falls short; some missions need a Level I. */
+function belowLevelI(cat: SnapshotCategory, c: Candidate): string {
+  const level = cat.slug === TRAUMA_SLUG ? traumaLevel(c) : "";
+  return level && level !== "I" ? `Level ${level}, not Level I` : "";
+}
+
 /** Template key for a category: its slug in camelCase ("trauma-center" → "traumaCenter"). */
 export function categoryKey(slug: string): string {
   return slug.replace(/[^A-Za-z0-9]+([A-Za-z0-9])/g, (_, c: string) => c.toUpperCase()).replace(/[^A-Za-z0-9]/g, "");
@@ -102,6 +115,9 @@ export function categoryKey(slug: string): string {
  * `facility` keyed by category, for templates that lay categories out in
  * their own order — {{#facility.hospital}}…{{/facility.hospital}}. An omitted
  * category is simply absent, so its section is skipped.
+ *
+ * A trauma center below Level I says so in its name, which every template
+ * prints, rather than in a variable a customized one might not have.
  */
 export function facilityContext(snapshot: PlanSnapshot, choices: FacilityChoices): TemplateContext {
   const picks = resolvePicks(snapshot, choices);
@@ -114,12 +130,14 @@ export function facilityContext(snapshot: PlanSnapshot, choices: FacilityChoices
     const f = picks.get(cat.id);
     if (!f) continue;
     const aeroLz = cat.isAero && lz;
+    const below = belowLevelI(cat, f);
     const row: TemplateContext = {
       categoryLabel: cat.label,
       categoryName: cat.name,
       isAero: cat.isAero,
-      name: f.name,
-      extras: f.extras,
+      name: below ? `${f.name} (${below})` : f.name,
+      // Not the level twice.
+      extras: below ? f.extras.replace(/^Lvl \w+(, )?/, "") : f.extras,
       address: f.address,
       eta: f.eta,
       etaShort: f.etaShort,
@@ -147,6 +165,8 @@ export type PickerCategory = {
   isDefault: boolean;
   /** Why the row is omitted by default, if it is. */
   note: string;
+  /** What to know about the selected facility before relying on it. */
+  warning: string;
   options: { id: string; label: string }[];
   /** Google Maps directions from the target to the selected facility, for checking the ETA. */
   routeUrl: string;
@@ -168,6 +188,9 @@ export function buildPicker(snapshot: PlanSnapshot, choices: FacilityChoices): P
       const pool =
         cat.slug === HOSPITAL_SLUG ? cat.candidates.filter((c) => c.id !== traumaPickId) : cat.candidates;
       const shown = pool.slice(0, MAX_OPTIONS);
+      // However far it is, a Level I can always be picked.
+      const levelI = cat.slug === TRAUMA_SLUG ? pool.find((c) => traumaLevel(c) === "I") : undefined;
+      if (levelI && !shown.includes(levelI)) shown.push(levelI);
       if (picked && !shown.some((c) => c.id === picked.id)) shown.push(picked);
       const hospitalCoveredByTrauma =
         cat.slug === HOSPITAL_SLUG && !picked && choices[cat.id] !== NONE;
@@ -177,16 +200,24 @@ export function buildPicker(snapshot: PlanSnapshot, choices: FacilityChoices): P
         selected,
         isDefault: !(cat.id in choices),
         note: hospitalCoveredByTrauma ? "Closest hospital is the trauma center listed above" : "",
+        warning: picked ? traumaWarning(cat, picked, levelI) : "",
         // Aircraft don't drive — no route to check for aeromedical rows.
         routeUrl: picked && !cat.isAero ? routeUrl(snapshot, picked) : "",
         options: shown.map((c) => ({
           id: c.id,
           label: `${c.name} — ${cat.isAero ? c.airMin || c.etaShort : c.etaShort}${
             cat.slug === HOSPITAL_SLUG && c.categorySlug === TRAUMA_SLUG ? " (trauma)" : ""
-          }`,
+          }${cat.slug === TRAUMA_SLUG && traumaLevel(c) ? ` · Level ${traumaLevel(c)}` : ""}`,
         })),
       };
     });
+}
+
+/** For the med plan card: the listed trauma center isn't known to be a Level I. */
+function traumaWarning(cat: SnapshotCategory, picked: Candidate, levelI: Candidate | undefined): string {
+  if (cat.slug !== TRAUMA_SLUG || traumaLevel(picked) === "I") return "";
+  const issue = belowLevelI(cat, picked) || "No trauma level on file, so this may not be a Level I";
+  return `${issue}. ${levelI ? `Closest Level I: ${levelI.name}, ${levelI.etaShort}.` : "No Level I on file."}`;
 }
 
 /**

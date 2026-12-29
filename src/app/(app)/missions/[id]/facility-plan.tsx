@@ -221,6 +221,7 @@ export function FacilityPlan({
                     ))}
                     <option value="none">Don&apos;t list</option>
                   </Select>
+                  {cat.warning && <p className="mt-1 text-[12px] font-medium text-warn">{cat.warning}</p>}
                   {cat.note && cat.isDefault && <p className="mt-0.5 text-[11px] text-ink-faint">{cat.note}</p>}
                   {cat.routeUrl && (
                     <a
