@@ -11,7 +11,9 @@ import { MISSION_STATUS_LABEL, MISSION_STATUS_TONE, MISSION_STATUSES } from "@/l
 import { formatGoTime, timezoneLong } from "@/lib/format";
 import { displayAddress } from "@/lib/address";
 import { cn } from "@/lib/cn";
+import { byName, MISSION_SORTS, missionSort } from "@/lib/mission-sort";
 import { MissionCreateForm } from "./mission-create-form";
+import { SortSelect } from "./sort-select";
 
 export const metadata: Metadata = { title: "Missions" };
 
@@ -20,12 +22,14 @@ const FILTERS = ["OPEN", ...MISSION_STATUSES] as const;
 export default async function MissionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ f?: string }>;
+  searchParams: Promise<{ f?: string; sort?: string | string[] }>;
 }) {
   const user = await requirePermission("mission.view");
   const canEdit = user.permissions.has("mission.edit");
-  const { f } = await searchParams;
+  const { f, sort: chosenSort } = await searchParams;
   const filter = FILTERS.includes((f ?? "OPEN") as (typeof FILTERS)[number]) ? ((f ?? "OPEN") as (typeof FILTERS)[number]) : "OPEN";
+
+  const sort = missionSort(chosenSort, filter);
 
   const where =
     filter === "OPEN"
@@ -34,12 +38,13 @@ export default async function MissionsPage({
 
   const missions = await db.mission.findMany({
     where,
-    orderBy: [{ goTime: { sort: "asc", nulls: "last" } }, { updatedAt: "desc" }],
+    orderBy: MISSION_SORTS[sort].orderBy,
     include: {
       locations: { where: { kind: "TARGET" }, take: 1 },
       _count: { select: { assignments: true, vehicles: true } },
     },
   });
+  if (sort === "name") missions.sort(byName);
 
   return (
     <div className="space-y-6">
@@ -62,22 +67,25 @@ export default async function MissionsPage({
         )}
       </header>
 
-      <nav className="flex gap-1.5 overflow-x-auto">
-        {FILTERS.map((s) => (
-          <Link
-            key={s}
-            href={s === "OPEN" ? "/missions" : `/missions?f=${s}`}
-            className={cn(
-              "rounded-full border px-3 py-1 text-[12px] font-semibold uppercase tracking-wider transition-colors",
-              filter === s
-                ? "border-accent/50 bg-accent-soft text-accent-bright"
-                : "border-edge text-ink-faint hover:border-edge-strong hover:text-ink-muted",
-            )}
-          >
-            {s === "OPEN" ? "Open" : MISSION_STATUS_LABEL[s as MissionStatus]}
-          </Link>
-        ))}
-      </nav>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav className="flex max-w-full gap-1.5 overflow-x-auto">
+          {FILTERS.map((s) => (
+            <Link
+              key={s}
+              href={s === "OPEN" ? "/missions" : `/missions?f=${s}`}
+              className={cn(
+                "rounded-full border px-3 py-1 text-[12px] font-semibold uppercase tracking-wider transition-colors",
+                filter === s
+                  ? "border-accent/50 bg-accent-soft text-accent-bright"
+                  : "border-edge text-ink-faint hover:border-edge-strong hover:text-ink-muted",
+              )}
+            >
+              {s === "OPEN" ? "Open" : MISSION_STATUS_LABEL[s as MissionStatus]}
+            </Link>
+          ))}
+        </nav>
+        <SortSelect filter={filter} sort={sort} />
+      </div>
 
       {missions.length === 0 ? (
         <p className="rounded-(--radius-card) border border-dashed border-edge px-4 py-12 text-center text-sm text-ink-faint">
@@ -96,12 +104,13 @@ export default async function MissionsPage({
                   <p className="mt-0.5 truncate text-[13px] text-ink-faint">
                     {m.locations[0] ? displayAddress(m.locations[0].address) : "No target location set"}
                   </p>
+                  <p className="data mt-1 text-[12px] text-ink-muted lg:hidden">{formatGoTime(m.goTime)}</p>
                 </div>
                 <div className="hidden text-right text-[12px] text-ink-faint sm:block">
                   <p>{m._count.assignments} personnel</p>
                   <p>{m._count.vehicles} vehicles</p>
                 </div>
-                <span className="data w-44 text-right text-[13px] text-ink-muted">{formatGoTime(m.goTime)}</span>
+                <span className="data hidden w-44 text-right text-[13px] text-ink-muted lg:block">{formatGoTime(m.goTime)}</span>
                 <Badge tone={MISSION_STATUS_TONE[m.status]}>{MISSION_STATUS_LABEL[m.status]}</Badge>
                 <IconChevronRight className="size-4 text-ink-faint transition-colors group-hover:text-ink" />
               </Link>
