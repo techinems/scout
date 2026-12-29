@@ -59,9 +59,9 @@ export function MedplanTemplateEditor({
     <form action={formAction} className="space-y-3">
       <p className="text-[12px] text-ink-faint">
         {"{{variable}}"} inserts a value; {"{{#section}}…{{/section}}"} repeats for each item (or skips when
-        empty). Lines starting with <span className="data"># </span> and <span className="data">## </span>{" "}
-        become styled headings when the note is copied — iOS Notes keeps them as Title/Heading. **bold** works
-        too.{" "}
+        empty). When the note is copied, the first <span className="data"># </span> line pastes into Notes as the
+        Title, and <span className="data">## </span> lines as Headings. Notes takes only one Title per paste, so
+        any later <span className="data"># </span> is a Heading too. **bold** works.{" "}
         <button
           type="button"
           onClick={() => setShowRef((v) => !v)}

@@ -10,8 +10,8 @@
  *   **bold**                — bold inline
  *
  * The rendered text keeps the markdown markers; `toPlainText` strips them for
- * the share sheet / <pre> display, `toHtml` converts them to real <h1>/<h2>
- * so iOS Notes keeps Title/Heading styles when pasting rich text.
+ * the share sheet / <pre> display, `toHtml` converts them to headings that
+ * Notes pastes as its Title/Heading styles.
  */
 
 export type TemplateValue = string | number | boolean | null | undefined | TemplateContext | TemplateValue[];
@@ -170,27 +170,36 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/** Written inline: browsers copy with the page's CSS, which makes headings plain. */
+const SIZES = { h1: 24, h2: 18, h3: 16, div: 14 };
+
 /**
- * Convert to simple HTML for the rich-text clipboard flavor. iOS Notes maps
- * <h1> → Title and <h2>/<h3> → Heading/Subheading on paste, so headings
- * survive. Indentation is preserved with non-breaking spaces.
+ * Convert to simple HTML for the rich-text clipboard flavor. Notes ignores
+ * the tags and goes by font size: the most common size is body text, larger
+ * ones are headings, and the largest is the Title, but only if a single line
+ * has it. So the first "#" is the title and any later one is a heading.
+ * Indentation is preserved with non-breaking spaces.
  */
 export function toHtml(rendered: string): string {
   const lines = normalizeNewlines(rendered).split("\n");
   const parts: string[] = [];
+  let titled = false;
+  const block = (tag: keyof typeof SIZES, html: string) =>
+    parts.push(`<${tag} style="font-size:${SIZES[tag]}px${tag === "div" ? "" : ";font-weight:700"}">${html}</${tag}>`);
   for (const line of lines) {
     const heading = line.match(/^(#{1,3})\s+(.*)$/);
     if (heading) {
       const level = heading[1].length;
-      parts.push(`<h${level}>${inlineHtml(heading[2])}</h${level}>`);
+      block(level === 1 && !titled ? "h1" : level === 3 ? "h3" : "h2", inlineHtml(heading[2]));
+      titled ||= level === 1;
       continue;
     }
     if (line.trim() === "") {
-      parts.push("<div><br></div>");
+      block("div", "<br>");
       continue;
     }
     const indented = line.replace(/^ +/, (spaces) => "&nbsp;".repeat(spaces.length));
-    parts.push(`<div>${inlineHtml(indented, true)}</div>`);
+    block("div", inlineHtml(indented, true));
   }
   return parts.join("");
 
