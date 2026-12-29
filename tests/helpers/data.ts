@@ -22,7 +22,9 @@ export async function resetDatabase() {
       slug: "team-member",
       name: "Team Member",
       isSystem: true,
-      permissions: { create: [{ permission: "mission.view" }, { permission: "personnel.edit" }] },
+      permissions: {
+        create: ["mission.view", "mission.edit", "personnel.edit"].map((permission) => ({ permission })),
+      },
     },
   });
   await db.role.create({

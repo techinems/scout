@@ -70,12 +70,6 @@ export function MunicipalityForm({ initial }: { initial?: TownRecord }) {
         <Field label="Dispatch phone">
           <PhoneInput name="localEmsDispatchPhone" defaultValue={initial?.ems.localEmsDispatchPhone} />
         </Field>
-        <Field label="Contact">
-          <Input name="localEmsPocName" defaultValue={initial?.ems.localEmsPocName} placeholder="Deputy Chief Smith" />
-        </Field>
-        <Field label="Contact phone">
-          <PhoneInput name="localEmsPocPhone" defaultValue={initial?.ems.localEmsPocPhone} placeholder="(555) 555-0101" />
-        </Field>
       </div>
       {error && <p className="text-[13px] text-danger">{error}</p>}
       <FormButtons pending={pending} label={initial ? "Save changes" : "Add municipality"} onCancel={close} />

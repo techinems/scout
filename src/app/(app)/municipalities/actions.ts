@@ -32,8 +32,6 @@ const municipalitySchema = townSchema.extend({
   id: z.string().optional(),
   localEmsName: z.string().trim().max(120).default(""),
   localEmsDispatchPhone: z.string().trim().default("").transform(formatPhone),
-  localEmsPocName: z.string().trim().max(120).default(""),
-  localEmsPocPhone: z.string().trim().default("").transform(formatPhone),
   note: z.string().trim().max(2000, "Keep a note under 2,000 characters").default(""),
 });
 

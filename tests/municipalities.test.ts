@@ -5,12 +5,12 @@ import {
   saveMunicipality,
   saveMunicipalityNote,
 } from "@/app/(app)/municipalities/actions";
-import { fillTownEms } from "@/app/(app)/missions/actions";
+import { fillTownEms, saveLocalEms, saveLocation, savePlanFields } from "@/app/(app)/missions/actions";
 import { db } from "@/lib/db";
-import { emsToFill, townKey, townOf } from "@/lib/municipality";
+import { emsToFill, emsToLearn, townKey, townOf } from "@/lib/municipality";
 import { createUser, resetDatabase, signInAs } from "./helpers/data";
 
-const EMS = { localEmsName: "", localEmsDispatchPhone: "", localEmsPocName: "", localEmsPocPhone: "" };
+const ems = (localEmsName = "", localEmsDispatchPhone = "") => ({ localEmsName, localEmsDispatchPhone });
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
   for (const [k, v] of Object.entries(fields)) data.set(k, v);
@@ -40,29 +40,34 @@ describe("finding the town in an address", () => {
   });
 });
 
-describe("filling Local EMS from a town", () => {
-  const town = {
-    localEmsName: "Sampletown EMS",
-    localEmsDispatchPhone: "(555) 555-0100",
-    localEmsPocName: "Chief Sample",
-    localEmsPocPhone: "(555) 555-0101",
-  };
-  it("fills what is empty and changes nothing else", () => {
-    expect(emsToFill(EMS, town)).toEqual(town);
+describe("a town's EMS agency", () => {
+  const A = "(555) 555-0100";
+  const B = "(555) 555-0199";
+  const town = ems("Sampletown EMS", A);
+
+  it("fills what a mission lacks and never mixes two agencies", () => {
+    expect(emsToFill(ems(), town)).toEqual(town);
     expect(emsToFill(town, town)).toEqual({});
-    expect(emsToFill({ ...EMS, localEmsName: "sampletown ems" }, town)).toEqual({
-      localEmsDispatchPhone: "(555) 555-0100",
-      localEmsPocName: "Chief Sample",
-      localEmsPocPhone: "(555) 555-0101",
-    });
+    expect(emsToFill(ems("sampletown ems"), town)).toEqual({ localEmsDispatchPhone: A });
+    expect(emsToFill(ems("", A), town)).toEqual({ localEmsName: "Sampletown EMS" });
+    expect(emsToFill(ems("Other EMS"), town)).toEqual({});
+    expect(emsToFill(ems("", B), town)).toEqual({});
+    expect(emsToFill(ems("Other EMS"), ems("", A))).toEqual({});
   });
-  it("never pairs one party's name with another's number", () => {
-    expect(emsToFill({ ...EMS, localEmsName: "Other EMS", localEmsPocName: "Lt. Other" }, town)).toEqual({});
-    expect(emsToFill({ ...EMS, localEmsPocPhone: "(555) 555-0999" }, town)).toEqual({
-      localEmsName: "Sampletown EMS",
-      localEmsDispatchPhone: "(555) 555-0100",
-    });
-    expect(emsToFill({ ...EMS, localEmsPocName: "Lt. Other" }, { ...EMS, localEmsPocPhone: "(555) 555-0101" })).toEqual({});
+
+  it("is learned from a mission, replacing one only when allowed", () => {
+    expect(emsToLearn(ems(), town, false)).toEqual(town);
+    expect(emsToLearn(ems("Sampletown EMS"), town, false)).toEqual({ localEmsDispatchPhone: A });
+    expect(emsToLearn(town, ems("Other EMS", B), false)).toEqual({});
+    expect(emsToLearn(town, ems("Sampletown EMS", B), false)).toEqual({});
+    expect(emsToLearn(ems("", A), ems("Other EMS", B), false)).toEqual({});
+    // The old agency's number doesn't stay behind.
+    expect(emsToLearn(town, ems("Other EMS"), true)).toEqual(ems("Other EMS"));
+    expect(emsToLearn(town, ems("Sampletown EMS", B), true)).toEqual({ localEmsDispatchPhone: B });
+    // Clearing a mission's details says nothing about the town.
+    expect(emsToLearn(town, ems(), true)).toEqual({});
+    expect(emsToLearn(town, ems("Sampletown EMS"), true)).toEqual({});
+    expect(emsToLearn(ems(), ems("", A), true)).toEqual({});
   });
 });
 
@@ -142,5 +147,78 @@ describe("municipality notes", () => {
       localEmsPocName: "Lt. Other",
       localEmsPocPhone: "",
     });
+  });
+});
+
+describe("saving a mission's EMS agency for its town", () => {
+  const SAMPLETOWN = "1 Elm St, Sampletown, MA 01234, USA";
+  const OTHERVILLE = "2 Oak St, Otherville, MA 01235, USA";
+  beforeEach(async () => {
+    await resetDatabase();
+    await createUser({ sub: "boss", email: "boss@example.org", roles: ["administrator"] });
+    await createUser({ sub: "member", email: "member@example.org", roles: ["team-member"] });
+    await signInAs({ sub: "member", email: "member@example.org" });
+  });
+  const mission = (id: string, address?: string, data = {}) =>
+    db.mission.create({
+      data: {
+        id,
+        name: id,
+        ...data,
+        locations: address ? { create: { id: `${id}-t`, kind: "TARGET", address, lat: 42, lng: -71 } } : undefined,
+      },
+    });
+  const target = (missionId: string, address: string, id = "") =>
+    saveLocation(null, form({ missionId, id, kind: "TARGET", address, manualLat: "42", manualLng: "-71" }));
+  const enter = (missionId: string, fields: Record<string, string>) => saveLocalEms(null, form({ missionId, ...fields }));
+  const saved = async () =>
+    (await db.municipality.findMany({ orderBy: { name: "asc" } })).map((t) => [t.name, t.localEmsName, t.localEmsDispatchPhone]);
+
+  it("happens from the Local EMS form and the checklist, for anyone who edits missions", async () => {
+    await mission("a", SAMPLETOWN);
+    await enter("a", { localEmsName: "Sampletown EMS", localEmsPocName: "Chief Sample", localEmsPocPhone: "5555550111" });
+    expect(await saved()).toEqual([["Sampletown", "Sampletown EMS", ""]]);
+    await savePlanFields("a", { localEmsDispatchPhone: "5555550100" });
+    expect(await saved()).toEqual([["Sampletown", "Sampletown EMS", "(555) 555-0100"]]);
+    // The contact is still the mission's.
+    expect(await db.mission.findUniqueOrThrow({ where: { id: "a" } })).toMatchObject({ localEmsPocName: "Chief Sample" });
+  });
+
+  it("replaces a saved agency only with the municipality permission", async () => {
+    await mission("a", SAMPLETOWN);
+    await enter("a", { localEmsName: "Sampletown EMS", localEmsDispatchPhone: "5555550100" });
+    await mission("b", SAMPLETOWN);
+    await enter("b", { localEmsName: "Mutual Aid EMS" });
+    expect(await saved()).toEqual([["Sampletown", "Sampletown EMS", "(555) 555-0100"]]);
+
+    await signInAs({ sub: "boss", email: "boss@example.org" });
+    // Saving something else on that mission isn't entering an agency.
+    await enter("b", { localEmsName: "Mutual Aid EMS", stagingName: "" });
+    expect((await saved())[0][1]).toBe("Sampletown EMS");
+    await enter("b", { localEmsName: "New EMS" });
+    expect(await saved()).toEqual([["Sampletown", "New EMS", ""]]);
+    await enter("b", { localEmsName: "" });
+    expect((await saved())[0][1]).toBe("New EMS");
+  });
+
+  it("waits for the target when the agency comes first", async () => {
+    await mission("a");
+    await enter("a", { localEmsName: "Sampletown EMS" });
+    expect(await saved()).toEqual([]);
+    expect(await target("a", SAMPLETOWN)).toEqual({ ok: true });
+    expect(await saved()).toEqual([["Sampletown", "Sampletown EMS", ""]]);
+  });
+
+  it("doesn't give one town's agency to the next when the target moves", async () => {
+    await mission("a", SAMPLETOWN, { localEmsName: "Sampletown EMS" });
+    await target("a", OTHERVILLE, "a-t");
+    expect(await saved()).toEqual([]);
+
+    await mission("b", SAMPLETOWN);
+    await enter("b", { localEmsName: "Sampletown EMS" });
+    await db.missionLocation.deleteMany({ where: { missionId: "b" } });
+    await target("b", OTHERVILLE);
+    await enter("b", { localEmsName: "Sampletown EMS" });
+    expect(await saved()).toEqual([["Sampletown", "Sampletown EMS", ""]]);
   });
 });

@@ -6,7 +6,7 @@ import { Modal } from "@/components/ui/modal";
 import { IconPlus } from "@/components/icons";
 import { hasEms } from "@/lib/municipality";
 import { TOWN_INCLUDE, toTownRecord } from "@/lib/municipality-store";
-import { EmsLines } from "@/app/(app)/missions/[id]/town-notes";
+import { EmsLine } from "@/app/(app)/missions/[id]/town-notes";
 import { MunicipalityActions, MunicipalityForm, NoteActions } from "./forms";
 
 export const metadata: Metadata = { title: "Municipalities" };
@@ -55,7 +55,7 @@ export default async function MunicipalitiesPage() {
               </div>
               {hasEms(t.ems) && (
                 <div className="border-b border-edge px-4 py-2.5">
-                  <EmsLines ems={t.ems} />
+                  <EmsLine ems={t.ems} />
                 </div>
               )}
               {t.notes.length === 0 ? (

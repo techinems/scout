@@ -22,15 +22,12 @@ function Notes({ notes }: { notes: TownRecord["notes"] }) {
   );
 }
 
-export function EmsLines({ ems }: { ems: LocalEms }) {
-  const line = (name: string, phone: string) => [name, phone].filter(Boolean).join(" · ");
-  const service = line(ems.localEmsName, ems.localEmsDispatchPhone);
-  const contact = line(ems.localEmsPocName, ems.localEmsPocPhone);
+export function EmsLine({ ems }: { ems: LocalEms }) {
+  if (!hasEms(ems)) return null;
   return (
-    <div className="text-[13px] text-ink-muted">
-      {service && <p>Local EMS: {service}</p>}
-      {contact && <p>Contact: {contact}</p>}
-    </div>
+    <p className="text-[13px] text-ink-muted">
+      {`Local EMS: ${[ems.localEmsName, ems.localEmsDispatchPhone].filter(Boolean).join(" · ")}`}
+    </p>
   );
 }
 
@@ -61,7 +58,7 @@ export function TownPreview({ address }: { address: string }) {
         Notes for {record.name}, {record.state}
       </p>
       <Notes notes={record.notes} />
-      <EmsLines ems={record.ems} />
+      <EmsLine ems={record.ems} />
     </div>
   );
 }
@@ -110,7 +107,7 @@ export function TownNotesCard({
         {record && hasEms(record.ems) && (
           <div className="flex flex-wrap items-center gap-3 border-t border-edge pt-3">
             <div className="min-w-0 flex-1">
-              <EmsLines ems={record.ems} />
+              <EmsLine ems={record.ems} />
             </div>
             {canFillEms && (
               <Button

@@ -156,6 +156,8 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
     stagingAddress: mission.localEmsStagingAddress,
     stagingLat: mission.localEmsStagingLat,
     stagingLng: mission.localEmsStagingLng,
+    // Replacing an agency that's already saved takes municipality.edit.
+    savedFor: town && (canAddNotes || !townRecord || !hasEms(townRecord.ems)) ? (townRecord ?? town).name : null,
   };
   const directors = {
     suggested: directorCandidates.filter((p) => isMedconText(p.title)),

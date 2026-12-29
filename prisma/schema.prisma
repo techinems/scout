@@ -135,11 +135,10 @@ model Municipality {
   key       String   @unique
   createdAt DateTime @default(now())
 
-  /// Offered for a mission's Local EMS details.
+  /// The agency, offered for a mission's Local EMS details and learned from
+  /// them. Points of contact are only kept on missions.
   localEmsName          String @default("")
   localEmsDispatchPhone String @default("")
-  localEmsPocName       String @default("")
-  localEmsPocPhone      String @default("")
 
   notes MunicipalityNote[]
 }

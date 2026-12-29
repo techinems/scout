@@ -8,8 +8,8 @@ import { assertPermission } from "@/lib/auth/current-user";
 import { formatPhone } from "@/lib/phone";
 import { resolveLocation, reverseGeocode } from "@/lib/google/geocode";
 import { parseLocalDateTime, toDDM } from "@/lib/format";
-import { emsToFill } from "@/lib/municipality";
-import { townAt } from "@/lib/municipality-store";
+import { emsToFill, townOf } from "@/lib/municipality";
+import { learnTownEms, townAt } from "@/lib/municipality-store";
 import type { InlineFieldId } from "@/lib/medplan/fields";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 
@@ -128,9 +128,20 @@ const localEmsSchema = z.object({
   manualLng: z.string().optional(),
 });
 
+/** Whether saving `next` enters a different agency. Omitted fields don't change. */
+function emsChanged(
+  before: { localEmsName: string; localEmsDispatchPhone: string },
+  next: { localEmsName?: string; localEmsDispatchPhone?: string },
+): boolean {
+  return (["localEmsName", "localEmsDispatchPhone"] as const).some(
+    (field) => next[field] !== undefined && next[field] !== before[field],
+  );
+}
+
 export async function saveLocalEms(_prev: ActionResult | null, formData: FormData): Promise<ActionResult> {
+  let user;
   try {
-    await assertPermission("mission.edit");
+    user = await assertPermission("mission.edit");
   } catch {
     return { ok: false, error: "You don't have permission to edit missions." };
   }
@@ -175,7 +186,12 @@ export async function saveLocalEms(_prev: ActionResult | null, formData: FormDat
     },
   });
 
+  await learnTownEms(data.missionId, {
+    entered: emsChanged(mission, data),
+    mayReplace: user.permissions.has("municipality.edit"),
+  });
   revalidatePath(`/missions/${data.missionId}`);
+  revalidatePath("/municipalities");
   return { ok: true };
 }
 
@@ -245,11 +261,23 @@ export async function saveLocation(_prev: ActionResult | null, formData: FormDat
   // DDM coordinates become the address.
   if (!address) address = toDDM(lat, lng);
 
+  // An agency entered before the target had a town is saved for it now. Not
+  // when the target moves: the agency is then still the last town's.
+  const targets = await db.missionLocation.findMany({
+    where: { missionId: data.missionId, kind: "TARGET" },
+    select: { address: true },
+  });
+  const firstTown = data.kind === "TARGET" && !targets.some((t) => townOf(t.address));
+
   const record = { kind: data.kind, label: data.label, address, lat, lng, notes: data.notes };
   if (existing) {
     await db.missionLocation.update({ where: { id: existing.id }, data: record });
   } else {
     await db.missionLocation.create({ data: { ...record, missionId: data.missionId } });
+  }
+  if (firstTown) {
+    await learnTownEms(data.missionId, { entered: false, mayReplace: false });
+    revalidatePath("/municipalities");
   }
 
   revalidatePath(`/missions/${data.missionId}`);
@@ -442,8 +470,9 @@ export async function savePlanFields(
   missionId: string,
   values: Partial<Record<InlineFieldId, string>>,
 ): Promise<ActionResult> {
+  let user;
   try {
-    await assertPermission("mission.edit");
+    user = await assertPermission("mission.edit");
   } catch {
     return { ok: false, error: "You don't have permission to edit missions." };
   }
@@ -456,10 +485,14 @@ export async function savePlanFields(
     return { ok: false, error: "That person is no longer on the roster." };
   }
 
+  const mission = await db.mission.findUnique({ where: { id: missionId } });
+  if (!mission) return { ok: false, error: "Mission not found." };
+  const typed: typeof text = Object.fromEntries(Object.entries(text).filter(([, v]) => v));
+
   await db.mission.update({
     where: { id: missionId },
     data: {
-      ...Object.fromEntries(Object.entries(text).filter(([, v]) => v)),
+      ...typed,
       ...(goTime ? { goTime } : {}),
       ...(medcon
         ? {
@@ -473,6 +506,10 @@ export async function savePlanFields(
         : {}),
     },
   });
+  if (emsChanged(mission, typed)) {
+    await learnTownEms(missionId, { entered: true, mayReplace: user.permissions.has("municipality.edit") });
+    revalidatePath("/municipalities");
+  }
   revalidatePath(`/missions/${missionId}`);
   revalidatePath("/missions");
   return { ok: true };

@@ -4,11 +4,10 @@
  */
 export type Town = { name: string; state: string };
 
+/** A town's EMS agency. Its point of contact is left to each mission. */
 export type LocalEms = {
   localEmsName: string;
   localEmsDispatchPhone: string;
-  localEmsPocName: string;
-  localEmsPocPhone: string;
 };
 
 /** What Scout has saved about a town. */
@@ -60,21 +59,37 @@ export function hasEms(ems: LocalEms): boolean {
   return Object.values(ems).some(Boolean);
 }
 
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /**
- * What a town's details would add to a mission's Local EMS. Nothing already
- * entered changes, and a phone number is only used with the name it belongs
- * to, so a mission's own contact never gets the town's contact's number.
+ * What a town's agency would add to a mission's Local EMS. Nothing already
+ * entered changes, and one agency's number is never put with another's name.
  */
 export function emsToFill(mission: LocalEms, town: LocalEms): Partial<LocalEms> {
   const fill: Partial<LocalEms> = {};
-  const pair = (name: "localEmsName" | "localEmsPocName", phone: "localEmsDispatchPhone" | "localEmsPocPhone") => {
-    const same = !mission[name] || !town[name] || mission[name].toLowerCase() === town[name].toLowerCase();
-    if (!same) return;
-    // A number already entered belongs to somebody; don't put a name to it.
-    if (!mission[name] && town[name] && (!mission[phone] || mission[phone] === town[phone])) fill[name] = town[name];
-    if (!mission[phone] && town[phone] && (!mission[name] || town[name])) fill[phone] = town[phone];
-  };
-  pair("localEmsName", "localEmsDispatchPhone");
-  pair("localEmsPocName", "localEmsPocPhone");
+  if (mission.localEmsName && town.localEmsName && !sameName(mission.localEmsName, town.localEmsName)) return fill;
+  // A number already entered belongs to somebody; don't put a name to it.
+  const phoneFits = !mission.localEmsDispatchPhone || mission.localEmsDispatchPhone === town.localEmsDispatchPhone;
+  if (!mission.localEmsName && town.localEmsName && phoneFits) fill.localEmsName = town.localEmsName;
+  if (!mission.localEmsDispatchPhone && town.localEmsDispatchPhone && (!mission.localEmsName || town.localEmsName)) {
+    fill.localEmsDispatchPhone = town.localEmsDispatchPhone;
+  }
   return fill;
+}
+
+/**
+ * What to save for a town from the agency entered on a mission there. Fills
+ * in what the town lacks; only replaces what it has if `mayReplace`. An
+ * agency without a name isn't worth keeping, and nothing is ever cleared.
+ */
+export function emsToLearn(town: LocalEms, entered: LocalEms, mayReplace: boolean): Partial<LocalEms> {
+  const { localEmsName, localEmsDispatchPhone } = entered;
+  if (!localEmsName) return {};
+  if (sameName(town.localEmsName, localEmsName)) {
+    const newPhone = localEmsDispatchPhone && localEmsDispatchPhone !== town.localEmsDispatchPhone;
+    return newPhone && (!town.localEmsDispatchPhone || mayReplace) ? { localEmsDispatchPhone } : {};
+  }
+  const vacant =
+    !town.localEmsName && (!town.localEmsDispatchPhone || town.localEmsDispatchPhone === localEmsDispatchPhone);
+  return vacant || mayReplace ? { localEmsName, localEmsDispatchPhone } : {};
 }

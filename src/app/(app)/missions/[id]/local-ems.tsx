@@ -26,6 +26,8 @@ export type LocalEmsData = {
   stagingAddress: string;
   stagingLat: number | null;
   stagingLng: number | null;
+  /** The target's town, if the agency entered here will be saved for it. */
+  savedFor: string | null;
 };
 
 type MapProps = {
@@ -173,6 +175,11 @@ export function LocalEmsForm({
               <PhoneInput name="localEmsDispatchPhone" defaultValue={data.localEmsDispatchPhone} />
             </Field>
           </div>
+          {data.savedFor && (
+            <p className="text-[12px] text-ink-faint">
+              {`The service and its dispatch phone are also saved for ${data.savedFor}.`}
+            </p>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Point of contact">
