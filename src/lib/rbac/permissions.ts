@@ -12,6 +12,7 @@ export const PERMISSIONS = [
   "personnel.edit",
   "vehicle.view",
   "vehicle.edit",
+  "municipality.edit",
   "note.generate",
   "note.configure",
   "status.set",
@@ -31,6 +32,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "personnel.edit": "Create & edit personnel",
   "vehicle.view": "View vehicles",
   "vehicle.edit": "Create & edit vehicles",
+  "municipality.edit": "Add & edit municipality notes",
   "note.generate": "Generate mission notes",
   "note.configure": "Edit the med plan template",
   "status.set": "Set crew status",
@@ -43,6 +45,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
 export const PERMISSION_GROUPS: { name: string; permissions: Permission[] }[] = [
   { name: "Missions", permissions: ["mission.view", "mission.edit", "note.generate", "status.set"] },
   { name: "Facilities", permissions: ["facility.view", "facility.edit"] },
+  { name: "Municipalities", permissions: ["municipality.edit"] },
   { name: "Roster", permissions: ["personnel.view", "personnel.edit", "vehicle.view", "vehicle.edit"] },
   { name: "Administration", permissions: ["note.configure", "status.configure", "admin.roles", "admin.users"] },
 ];

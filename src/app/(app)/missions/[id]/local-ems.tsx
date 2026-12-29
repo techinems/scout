@@ -11,10 +11,10 @@ import { MapPicker, type MapAnchor } from "@/components/map-picker";
 import { PhoneInput } from "@/components/phone-input";
 import { IconCross } from "@/components/icons";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
+import { displayAddress } from "@/lib/address";
 import { saveLocalEms } from "../actions";
 
 type NearbyPlace = { name: string; address: string; distanceMeters: number };
-import { displayAddress } from "@/lib/address";
 
 export type LocalEmsData = {
   missionId: string;
@@ -101,7 +101,20 @@ function Row({ label, value, mono }: { label: string; value: string; mono?: bool
   );
 }
 
-function LocalEmsForm({ data, mapsApiKey, mapView, anchor }: { data: LocalEmsData } & MapProps) {
+export function LocalEmsForm({
+  data,
+  mapsApiKey,
+  mapView,
+  anchor,
+  stagingOnly = false,
+  onSaved,
+}: {
+  data: LocalEmsData;
+  /** Leave the service and contact out, and so unchanged. */
+  stagingOnly?: boolean;
+  /** Called instead of closing the modal. */
+  onSaved?: () => void;
+} & MapProps) {
   const { close } = useModal();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(saveLocalEms, null);
   const [showManual, setShowManual] = useState(false);
@@ -137,8 +150,8 @@ function LocalEmsForm({ data, mapsApiKey, mapView, anchor }: { data: LocalEmsDat
   };
 
   useEffect(() => {
-    if (state?.ok) close();
-  }, [state, close]);
+    if (state?.ok) (onSaved ?? close)();
+  }, [state, close, onSaved]);
 
   return (
     <form action={formAction} className="space-y-4">
@@ -150,23 +163,27 @@ function LocalEmsForm({ data, mapsApiKey, mapView, anchor }: { data: LocalEmsDat
         </>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Service name">
-          <Input name="localEmsName" defaultValue={data.localEmsName} placeholder="Springfield EMS" />
-        </Field>
-        <Field label="Dispatch phone">
-          <PhoneInput name="localEmsDispatchPhone" defaultValue={data.localEmsDispatchPhone} />
-        </Field>
-      </div>
+      {!stagingOnly && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Service name">
+              <Input name="localEmsName" defaultValue={data.localEmsName} placeholder="Springfield EMS" />
+            </Field>
+            <Field label="Dispatch phone">
+              <PhoneInput name="localEmsDispatchPhone" defaultValue={data.localEmsDispatchPhone} />
+            </Field>
+          </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Point of contact">
-          <Input name="localEmsPocName" defaultValue={data.localEmsPocName} placeholder="Deputy Chief Smith" />
-        </Field>
-        <Field label="POC phone">
-          <PhoneInput name="localEmsPocPhone" defaultValue={data.localEmsPocPhone} placeholder="(555) 555-0101" />
-        </Field>
-      </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Point of contact">
+              <Input name="localEmsPocName" defaultValue={data.localEmsPocName} placeholder="Deputy Chief Smith" />
+            </Field>
+            <Field label="POC phone">
+              <PhoneInput name="localEmsPocPhone" defaultValue={data.localEmsPocPhone} placeholder="(555) 555-0101" />
+            </Field>
+          </div>
+        </>
+      )}
 
       <div className="grid gap-3 sm:grid-cols-[2fr_3fr]">
         <Field label="Staging name">

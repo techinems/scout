@@ -167,7 +167,9 @@ async function main() {
     "team-member",
     "Team Member",
     "Operational access: missions, facilities, roster, note generation.",
-    ALL_PERMISSIONS.filter((p) => !p.startsWith("admin.") && p !== "status.configure" && p !== "note.configure"),
+    ALL_PERMISSIONS.filter(
+      (p) => !p.startsWith("admin.") && !["status.configure", "note.configure", "municipality.edit"].includes(p),
+    ),
   );
   await upsertRole(
     "observer",

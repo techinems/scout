@@ -51,6 +51,24 @@ ADDRESS_BIAS_RESTRICT="false"
 `ADDRESS_BIAS_RESTRICT="true"` to suggest only addresses inside it. Malformed
 values are ignored with a warning in the server log.
 
+## Municipality notes and the med plan
+
+**Municipalities** keeps what the team knows about a town: notes, and its Local
+EMS service and contact. They appear while a target address in that town is
+being entered and on the mission page, where the Local EMS details can be
+copied to the mission. Anyone who can view missions can read them. Changing
+them takes the **Add & edit municipality notes** permission, which only
+Administrator has to begin with.
+
+A town is recognized by its name and state in the target's address, so save it
+the way addresses there are written. A village with its own postal name needs
+its own entry. To print the notes in the med plan, put `{{townNotes}}` in the
+template.
+
+**Generate** first asks for anything the template prints that the mission
+doesn't have. Fields left blank are remembered for that mission and can be
+reviewed from the med plan card.
+
 ## Authentication & authorization
 
 - **Authentication**: OIDC against Keycloak (`KEYCLOAK_ISSUER` discovery URL).

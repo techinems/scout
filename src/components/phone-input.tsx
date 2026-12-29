@@ -11,22 +11,32 @@ import { formatPhone, formatPhoneAsTyped } from "@/lib/phone";
  * (and again on the server when saved).
  */
 export function PhoneInput({
+  id,
   name,
   defaultValue = "",
+  value: controlled,
+  onValueChange,
   placeholder = "(555) 555-0100",
   className,
   disabled,
 }: {
+  id?: string;
   name: string;
   defaultValue?: string;
+  /** Pass both to keep the number in the parent instead. */
+  value?: string;
+  onValueChange?: (value: string) => void;
   placeholder?: string;
   className?: string;
   disabled?: boolean;
 }) {
-  const [value, setValue] = useState(defaultValue);
+  const [own, setOwn] = useState(defaultValue);
+  const value = controlled ?? own;
+  const setValue = onValueChange ?? setOwn;
 
   return (
     <Input
+      id={id}
       name={name}
       type="tel"
       inputMode="tel"
@@ -43,7 +53,7 @@ export function PhoneInput({
         const deleting = el.value.length < value.length;
         setValue(atEnd && !deleting ? formatPhoneAsTyped(el.value) : el.value);
       }}
-      onBlur={() => setValue((v) => formatPhone(v))}
+      onBlur={() => setValue(formatPhone(value))}
     />
   );
 }

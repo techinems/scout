@@ -13,3 +13,21 @@ const patterns = appConfig.medconKeywords.map((keyword) => {
 export function isMedconText(text: string): boolean {
   return patterns.some((p) => p.test(text));
 }
+
+type Person = { id: string; name: string; phone: string; title: string };
+
+/**
+ * A mission's medical direction: its assigned medical directors, plus any
+ * assignment whose role or title matches MEDCON_ROLE_KEYWORDS (older missions
+ * modeled them as crew members). Each person once.
+ */
+export function medconPeople<P extends Person>(mission: {
+  medicalDirectors: { personnel: P }[];
+  assignments: { role: string; personnel: P }[];
+}): P[] {
+  const people = [
+    ...mission.medicalDirectors.map((d) => d.personnel),
+    ...mission.assignments.filter((a) => isMedconText(a.role) || isMedconText(a.personnel.title)).map((a) => a.personnel),
+  ];
+  return people.filter((p, i) => people.findIndex((q) => q.id === p.id) === i);
+}

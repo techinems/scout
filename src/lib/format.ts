@@ -1,4 +1,5 @@
 import { appConfig } from "@/lib/app-config";
+import { splitTown } from "@/lib/municipality";
 
 const TZ = appConfig.timezone;
 // Display times only; datetime-local values and offset math stay 24h.
@@ -139,18 +140,7 @@ function zoneName(style: "shortGeneric" | "longGeneric"): string | null {
  * no recognizable state/ZIP component (freeform descriptions).
  */
 export function townFromAddress(address: string): string {
-  const parts = address
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  if (parts.length && /^(USA|United States)$/i.test(parts[parts.length - 1])) parts.pop();
-  if (parts.length < 2) return "";
-  const last = parts[parts.length - 1];
-  // "MA 01608", "MA", or a bare ZIP mark the state component.
-  if (/^[A-Z]{2}(\s+\d{5}(-\d{4})?)?$/.test(last) || /^\d{5}(-\d{4})?$/.test(last)) {
-    return parts[parts.length - 2];
-  }
-  return "";
+  return splitTown(address)?.name ?? "";
 }
 
 export { toDDM } from "@/lib/geo";

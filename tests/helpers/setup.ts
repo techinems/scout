@@ -19,6 +19,8 @@ const BASE_ENV: Record<string, string> = {
   USERMAN_LOGIN_POLICY: "",
   USERMAN_PROVISIONER_ROLE: "",
   USERMAN_PRIMARY_DOMAIN: "",
+  // No key: distances are straight lines and nothing calls Google.
+  GOOGLE_MAPS_API_KEY: "",
   VAPID_PUBLIC_KEY: "",
   VAPID_PRIVATE_KEY: "",
 };

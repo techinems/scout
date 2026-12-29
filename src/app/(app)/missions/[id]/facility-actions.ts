@@ -6,7 +6,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { assertPermission } from "@/lib/auth/current-user";
 import { driveMatrix, haversineMeters } from "@/lib/google/routes";
 import { appConfig } from "@/lib/app-config";
-import { isMedconText } from "@/lib/medcon";
+import { medconPeople } from "@/lib/medcon";
+import { townAt } from "@/lib/municipality-store";
+import { loadPlanFields, type PlanFields } from "@/lib/medplan/plan-fields";
 import { displayAddress } from "@/lib/address";
 import {
   formatGoDate,
@@ -46,6 +48,16 @@ function lzSnapshot(l: { label: string; address: string; lat: number; lng: numbe
   return { label: l.label || address || coords, name: l.label, address, coords };
 }
 
+/** What the med plan is still missing, for the checklist shown before generating. */
+export async function getPlanFields(missionId: string): Promise<PlanFields | null> {
+  try {
+    await assertPermission("mission.view");
+  } catch {
+    return null;
+  }
+  return loadPlanFields(missionId);
+}
+
 /** Final note text: snapshot context + picked facilities, through the current template. */
 async function render(snapshot: PlanSnapshot, choices: FacilityChoices) {
   const { template, version } = await loadTemplate();
@@ -64,8 +76,11 @@ async function render(snapshot: PlanSnapshot, choices: FacilityChoices) {
  * target if there's no LZ). Each category lists the closest facility unless
  * the mission has a saved pick; the snapshot lets the user switch picks
  * without re-routing.
+ *
+ * `leaveBlank` names missing fields the user has decided not to fill in, so
+ * they aren't asked about on this mission again.
  */
-export async function generateFacilityPlan(missionId: string): Promise<GenerateResult> {
+export async function generateFacilityPlan(missionId: string, leaveBlank: string[] = []): Promise<GenerateResult> {
   let user;
   try {
     user = await assertPermission("note.generate");
@@ -230,16 +245,8 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
   const meet = mission.locations.find((l) => l.kind === "MEET");
   const missionTown = townFromAddress(meet?.address ?? "") || townFromAddress(target.address);
 
-  // Medical direction: the mission's assigned medical directors, plus any
-  // assignment whose role/title matches MEDCON_ROLE_KEYWORDS (older missions
-  // modeled them as crew members). Deduped by person.
-  const medconPeople = [
-    ...mission.medicalDirectors.map((d) => d.personnel),
-    ...mission.assignments.filter((a) => isMedconText(a.role) || isMedconText(a.personnel.title)).map((a) => a.personnel),
-  ];
-  const medcon = medconPeople
-    .filter((p, i) => medconPeople.findIndex((q) => q.id === p.id) === i)
-    .map((p) => ({ name: p.name, phone: p.phone }));
+  const medcon = medconPeople(mission).map((p) => ({ name: p.name, phone: p.phone }));
+  const town = await townAt(target.address);
 
   // ── Local EMS ──
   // Staging ETA to target, traffic-aware when routable.
@@ -293,6 +300,7 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
     hasMedcon: medcon.length > 0,
     medcon,
     targetAddress: displayAddress(target.address),
+    townNotes: town?.notes.map((n) => n.text).join("\n") ?? "",
     comms: mission.comms,
     goTime: `${formatGoTime(mission.goTime)} ${timezoneShort()}`,
     trafficNote: matrix.trafficAware ? "drive from TGT @ go-time" : "straight-line — routing unavailable",
@@ -324,6 +332,12 @@ export async function generateFacilityPlan(missionId: string): Promise<GenerateR
   };
   const choices = parseChoices(mission.facilityChoices);
   const { content, templateVersion } = await render(snapshot, choices);
+
+  // Only fields still missing stay on the list, so one that is filled in and
+  // later cleared is asked about again.
+  const fields = await loadPlanFields(missionId);
+  const planBlanks = fields?.missing.filter((id) => fields.blank.includes(id) || leaveBlank.includes(id)) ?? [];
+  await db.mission.update({ where: { id: missionId }, data: { planBlanks } });
 
   await db.missionNote.create({
     data: {

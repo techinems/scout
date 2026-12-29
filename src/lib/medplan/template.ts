@@ -140,6 +140,24 @@ export function renderTemplate(template: string, data: TemplateContext): string 
   );
 }
 
+/**
+ * Every value a template prints or repeats over. A name used only to leave
+ * something out ({{^key}}) isn't one: it prints nothing of its own. Throws on
+ * malformed templates.
+ */
+export function templateNames(template: string): Set<string> {
+  const names = new Set<string>();
+  const walk = (nodes: Node[]) => {
+    for (const node of nodes) {
+      if (node.type === "text") continue;
+      if (node.type === "var" || !node.inverted) names.add(node.name);
+      if (node.type === "section") walk(node.children);
+    }
+  };
+  walk(parse(normalizeNewlines(template)));
+  return names;
+}
+
 /** Strip markdown markers for plain-text output (share sheet, <pre> display). */
 export function toPlainText(rendered: string): string {
   return normalizeNewlines(rendered)

@@ -8,6 +8,9 @@ import { assertPermission } from "@/lib/auth/current-user";
 import { formatPhone } from "@/lib/phone";
 import { resolveLocation, reverseGeocode } from "@/lib/google/geocode";
 import { parseLocalDateTime, toDDM } from "@/lib/format";
+import { emsToFill } from "@/lib/municipality";
+import { townAt } from "@/lib/municipality-store";
+import type { InlineFieldId } from "@/lib/medplan/fields";
 import type { ActionResult } from "@/app/(app)/facilities/actions";
 
 const STATUSES = ["DRAFT", "PLANNED", "ACTIVE", "COMPLETE", "CANCELLED"] as const;
@@ -105,12 +108,20 @@ export async function deleteMission(missionId: string): Promise<ActionResult> {
 
 // ─── Local EMS ──────────────────────────────────────────────────────
 
+// Left out of the form (as when only staging is being set), a field keeps
+// its value; sent empty, it is cleared.
+const optionalPhone = z
+  .string()
+  .trim()
+  .transform(formatPhone)
+  .optional();
+
 const localEmsSchema = z.object({
   missionId: z.string().min(1),
-  localEmsName: z.string().trim().default(""),
-  localEmsDispatchPhone: z.string().trim().default("").transform(formatPhone),
-  localEmsPocName: z.string().trim().default(""),
-  localEmsPocPhone: z.string().trim().default("").transform(formatPhone),
+  localEmsName: z.string().trim().optional(),
+  localEmsDispatchPhone: optionalPhone,
+  localEmsPocName: z.string().trim().optional(),
+  localEmsPocPhone: optionalPhone,
   stagingName: z.string().trim().max(120).default(""),
   stagingAddress: z.string().trim().default(""),
   manualLat: z.string().optional(),
@@ -165,6 +176,25 @@ export async function saveLocalEms(_prev: ActionResult | null, formData: FormDat
   });
 
   revalidatePath(`/missions/${data.missionId}`);
+  return { ok: true };
+}
+
+/** Fill the mission's empty Local EMS fields from the target's town. */
+export async function fillTownEms(missionId: string): Promise<ActionResult> {
+  try {
+    await assertPermission("mission.edit");
+  } catch {
+    return { ok: false, error: "No permission." };
+  }
+  const mission = await db.mission.findUnique({
+    where: { id: missionId },
+    include: { locations: { where: { kind: "TARGET" }, orderBy: { sortOrder: "asc" }, take: 1 } },
+  });
+  const town = mission?.locations[0] ? await townAt(mission.locations[0].address) : null;
+  if (!mission || !town) return { ok: false, error: "Nothing is saved for this town." };
+
+  await db.mission.update({ where: { id: missionId }, data: emsToFill(mission, town.ems) });
+  revalidatePath(`/missions/${missionId}`);
   return { ok: true };
 }
 
@@ -392,5 +422,58 @@ export async function removeMedicalDirector(missionId: string, personnelId: stri
   }
   await db.missionMedicalDirector.delete({ where: { missionId_personnelId: { missionId, personnelId } } });
   revalidatePath(`/missions/${missionId}`);
+  return { ok: true };
+}
+
+// ─── Med plan checklist ─────────────────────────────────────────────
+
+const planFieldsSchema = z.object({
+  goTime: z.string().optional(),
+  medcon: z.string().optional(),
+  comms: z.string().trim().optional(),
+  localEmsName: z.string().trim().optional(),
+  localEmsDispatchPhone: optionalPhone,
+  localEmsPocName: z.string().trim().optional(),
+  localEmsPocPhone: optionalPhone,
+}) satisfies z.ZodType<Partial<Record<InlineFieldId, string>>, Partial<Record<InlineFieldId, string>>>;
+
+/** Save what was typed into the med plan checklist. Empty fields are left alone. */
+export async function savePlanFields(
+  missionId: string,
+  values: Partial<Record<InlineFieldId, string>>,
+): Promise<ActionResult> {
+  try {
+    await assertPermission("mission.edit");
+  } catch {
+    return { ok: false, error: "You don't have permission to edit missions." };
+  }
+  const parsed = planFieldsSchema.safeParse(values);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid input" };
+  const { goTime: rawGoTime, medcon, ...text } = parsed.data;
+  const goTime = parseGoTime(rawGoTime ?? null);
+  if (goTime && "error" in goTime) return { ok: false, error: goTime.error };
+  if (medcon && !(await db.personnel.findUnique({ where: { id: medcon }, select: { id: true } }))) {
+    return { ok: false, error: "That person is no longer on the roster." };
+  }
+
+  await db.mission.update({
+    where: { id: missionId },
+    data: {
+      ...Object.fromEntries(Object.entries(text).filter(([, v]) => v)),
+      ...(goTime ? { goTime } : {}),
+      ...(medcon
+        ? {
+            medicalDirectors: {
+              connectOrCreate: {
+                where: { missionId_personnelId: { missionId, personnelId: medcon } },
+                create: { personnelId: medcon },
+              },
+            },
+          }
+        : {}),
+    },
+  });
+  revalidatePath(`/missions/${missionId}`);
+  revalidatePath("/missions");
   return { ok: true };
 }

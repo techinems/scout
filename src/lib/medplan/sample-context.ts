@@ -139,6 +139,7 @@ export const SAMPLE_CONTEXT: TemplateContext = {
   ],
   targetAddress: "123 Main St, Sampletown, MA",
   comms: "STOP1e\nSOPS3",
+  townNotes: "Police and fire share channel 3\nHigh school field has overhead wires on the north side",
   trafficNote: "drive from TGT @ go-time",
   generatedAt: "Jul 28, 2026, 09:00 ET",
   generatedBy: "Sample User",

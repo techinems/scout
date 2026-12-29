@@ -11,6 +11,7 @@ import { MISSION_STATUS_LABEL, MISSION_STATUSES } from "@/lib/mission-status";
 import type { MissionStatus, LocationKind } from "@/generated/prisma/enums";
 import { MapPicker, type MapAnchor } from "@/components/map-picker";
 import { AddressInput } from "@/components/address-input";
+import { TownPreview } from "./town-notes";
 import { LOCATION_KIND_LABEL, LOCATION_KINDS } from "./location-kind";
 import {
   addMedicalDirector,
@@ -140,6 +141,8 @@ export function LocationForm({
   mapsApiKey,
   mapView,
   anchor,
+  defaultKind = "TARGET",
+  onSaved,
 }: {
   missionId: string;
   initial?: LocationData & { lat?: number; lng?: number };
@@ -147,19 +150,23 @@ export function LocationForm({
   mapView: MapView;
   /** Mission target, shown on the LZ map for context. */
   anchor?: MapAnchor | null;
+  defaultKind?: LocationKind;
+  /** Called instead of closing the modal. */
+  onSaved?: () => void;
 }) {
   const { close } = useModal();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(saveLocation, null);
   const [showManual, setShowManual] = useState(false);
-  const [kind, setKind] = useState<LocationKind>(initial?.kind ?? "TARGET");
+  const [kind, setKind] = useState<LocationKind>(initial?.kind ?? defaultKind);
   const [picked, setPicked] = useState<{ lat: number; lng: number } | null>(
     initial?.lat !== undefined && initial?.lng !== undefined ? { lat: initial.lat, lng: initial.lng } : null,
   );
   const isLz = kind === "LZ";
+  const [address, setAddress] = useState(initial?.address ?? "");
 
   useEffect(() => {
-    if (state?.ok) close();
-  }, [state, close]);
+    if (state?.ok) (onSaved ?? close)();
+  }, [state, close, onSaved]);
 
   return (
     <form action={formAction} className="space-y-4">
@@ -211,8 +218,11 @@ export function LocationForm({
           defaultValue={initial?.address}
           placeholder={isLz ? "HS football field, School St…" : "123 Main St, Anytown, ST"}
           required={!isLz}
+          onValueChange={setAddress}
         />
       </Field>
+
+      {kind === "TARGET" && <TownPreview address={address} />}
 
       <Field label="Notes">
         <Textarea name="notes" defaultValue={initial?.notes} placeholder="Approach, hazards, access…" />
@@ -298,17 +308,20 @@ export function CrewForm({
   missionId,
   vehicles,
   initial,
+  onSaved,
 }: {
   missionId: string;
   vehicles: VehicleOption[];
   initial?: CrewData;
+  /** Called instead of closing the modal. */
+  onSaved?: () => void;
 }) {
   const { close } = useModal();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(saveCrew, null);
 
   useEffect(() => {
-    if (state?.ok) close();
-  }, [state, close]);
+    if (state?.ok) (onSaved ?? close)();
+  }, [state, close, onSaved]);
 
   return (
     <form action={formAction} className="space-y-4">
@@ -375,11 +388,14 @@ export function AssignmentForm({
   personnel,
   crews,
   initial,
+  onSaved,
 }: {
   missionId: string;
   personnel: PersonnelOption[];
   crews: CrewOption[];
   initial?: { personnelId: string; role: string; crewId: string };
+  /** Called instead of closing the modal. */
+  onSaved?: () => void;
 }) {
   const { close } = useModal();
   const [state, formAction, pending] = useActionState<ActionResult | null, FormData>(saveAssignment, null);
@@ -388,8 +404,8 @@ export function AssignmentForm({
   const defaultCrewId = initial ? initial.crewId : crews.length === 1 ? crews[0].id : "";
 
   useEffect(() => {
-    if (state?.ok) close();
-  }, [state, close]);
+    if (state?.ok) (onSaved ?? close)();
+  }, [state, close, onSaved]);
 
   return (
     <form action={formAction} className="space-y-4">

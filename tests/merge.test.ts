@@ -52,6 +52,9 @@ async function twoPeople(subs: { keep: string | null; drop: string | null } = { 
       notes: { create: { content: "x", params: {}, generatedById: drop.id } },
     },
   });
+  await db.municipality.create({
+    data: { name: "A", state: "MA", key: "a|MA", notes: { create: { text: "x", createdById: drop.id } } },
+  });
   const status = await db.crewStatusType.create({ data: { name: "Staged", shortCode: "STG" } });
   await db.crewStatusEvent.create({
     data: { missionId: "both", crewId: "crew", statusTypeId: status.id, createdById: drop.id },
@@ -63,9 +66,10 @@ async function twoPeople(subs: { keep: string | null; drop: string | null } = { 
 async function expectMerged({ keep, drop, keepEntry, dropEntry }: Awaited<ReturnType<typeof twoPeople>>) {
   const survivor = await db.user.findUniqueOrThrow({
     where: { id: keep.id },
-    include: { missionsMade: true, notesGenerated: true, statusEvents: true, pushSubscriptions: true, personnel: true },
+    include: { missionsMade: true, municipalityNotes: true, notesGenerated: true, statusEvents: true, pushSubscriptions: true, personnel: true },
   });
   expect(survivor.missionsMade).toHaveLength(1);
+  expect(survivor.municipalityNotes).toHaveLength(1);
   expect(survivor.notesGenerated).toHaveLength(1);
   expect(survivor.statusEvents).toHaveLength(1);
   expect(survivor.pushSubscriptions).toHaveLength(1);

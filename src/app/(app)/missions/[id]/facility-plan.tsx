@@ -8,7 +8,15 @@ import { IconCopy, IconRoute } from "@/components/icons";
 import { toHtml, toPlainText } from "@/lib/medplan/template";
 import { copyRichText } from "@/lib/clipboard";
 import type { PickerCategory } from "@/lib/medplan/plan";
-import { generateFacilityPlan, refreshPlanTemplate, setFacilityChoice, type GenerateResult } from "./facility-actions";
+import type { PlanFields } from "@/lib/medplan/plan-fields";
+import {
+  generateFacilityPlan,
+  getPlanFields,
+  refreshPlanTemplate,
+  setFacilityChoice,
+  type GenerateResult,
+} from "./facility-actions";
+import { PlanChecklist, type ChecklistForms } from "./plan-checklist";
 
 export function FacilityPlan({
   missionId,
@@ -19,6 +27,8 @@ export function FacilityPlan({
   initialPicker,
   templateStale,
   planOutdated,
+  blankCount,
+  checklistForms,
 }: {
   missionId: string;
   target: { label: string; address: string } | null;
@@ -31,6 +41,10 @@ export function FacilityPlan({
   templateStale: boolean;
   /** The target, LZ, staging or go-time changed after the plan was generated. */
   planOutdated: boolean;
+  /** Fields the template prints that were deliberately left blank. */
+  blankCount: number;
+  /** For filling in missing fields; null if the user can't edit the mission. */
+  checklistForms: ChecklistForms | null;
 }) {
   const [note, setNote] = useState<string | null>(latestNote?.content ?? null);
   const [picker, setPicker] = useState<PickerCategory[] | null>(initialPicker);
@@ -41,6 +55,7 @@ export function FacilityPlan({
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [checklist, setChecklist] = useState<{ fields: PlanFields; askAll: boolean } | null>(null);
 
   const plain = note ? toPlainText(note) : null;
 
@@ -56,12 +71,23 @@ export function FacilityPlan({
         setError(res.error);
       }
     });
-  const generate = () =>
+  const generate = (leaveBlank: string[] = []) =>
     run(async () => {
-      const res = await generateFacilityPlan(missionId);
+      const res = await generateFacilityPlan(missionId, leaveBlank);
       if (res.ok) setOutdated(false);
       return res;
     });
+  /** Ask for what's missing first, if there is anything to ask for. */
+  const start = (askAll = false) => {
+    if (!checklistForms) return generate();
+    startTransition(async () => {
+      setError(null);
+      const fields = await getPlanFields(missionId);
+      const ask = fields?.missing.some((id) => askAll || !fields.blank.includes(id));
+      if (fields && ask) setChecklist({ fields, askAll });
+      else generate();
+    });
+  };
   const choose = (categoryId: string, value: string) => run(() => setFacilityChoice(missionId, categoryId, value));
 
   /**
@@ -86,6 +112,19 @@ export function FacilityPlan({
 
   return (
     <Card>
+      {checklist && checklistForms && (
+        <PlanChecklist
+          missionId={missionId}
+          initial={checklist.fields}
+          askAll={checklist.askAll}
+          forms={checklistForms}
+          onClose={() => setChecklist(null)}
+          onGenerate={(leaveBlank) => {
+            setChecklist(null);
+            generate(leaveBlank);
+          }}
+        />
+      )}
       <CardHeader
         title={
           <span className="flex items-center gap-1.5">
@@ -94,7 +133,7 @@ export function FacilityPlan({
         }
         action={
           canGenerate && (
-            <Button variant="ghost" size="sm" disabled={pending || !target} onClick={generate}>
+            <Button variant="ghost" size="sm" disabled={pending || (!target && !checklistForms)} onClick={() => start()}>
               {pending ? "Computing…" : note ? "Regenerate" : "Generate"}
             </Button>
           )
@@ -118,13 +157,27 @@ export function FacilityPlan({
 
         {error && <p className="mb-3 text-[13px] text-danger">{error}</p>}
 
+        {note && canGenerate && checklistForms && blankCount > 0 && (
+          <p className="mb-3 text-[12px] text-ink-faint">
+            {blankCount === 1 ? "1 field was left blank." : `${blankCount} fields were left blank.`}{" "}
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => start(true)}
+              className="text-accent-bright underline-offset-2 hover:underline"
+            >
+              Review
+            </button>
+          </p>
+        )}
+
         {outdated && note && (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-(--radius-control) border border-danger/40 bg-danger-soft px-3 py-2 text-[12px] text-danger">
             <span className="flex-1">
               The target, LZ, staging or go-time changed after this plan was made — its times are out of date.
             </span>
             {canGenerate && (
-              <Button variant="outline" size="sm" disabled={pending} onClick={generate}>
+              <Button variant="outline" size="sm" disabled={pending} onClick={() => start()}>
                 Regenerate
               </Button>
             )}

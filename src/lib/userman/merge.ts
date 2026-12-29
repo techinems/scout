@@ -25,6 +25,7 @@ export async function mergeUsers(
   const theirs = { createdById: survivorId };
   await tx.mission.updateMany({ where: own, data: theirs });
   await tx.crewStatusEvent.updateMany({ where: own, data: theirs });
+  await tx.municipalityNote.updateMany({ where: own, data: theirs });
   await tx.missionNote.updateMany({ where: { generatedById: absorbedId }, data: { generatedById: survivorId } });
   await tx.user.updateMany({ where: { mergedIntoId: absorbedId }, data: { mergedIntoId: survivorId } });
 

@@ -7,6 +7,7 @@ import {
   IconCrosshair,
   IconExit,
   IconGrid,
+  IconPin,
   IconShield,
   IconTruck,
   IconUsers,
@@ -26,6 +27,7 @@ const NAV: NavItem[] = [
   { href: "/", label: "Overview", icon: <IconGrid />, needs: null },
   { href: "/missions", label: "Missions", icon: <IconCrosshair />, needs: "mission.view" },
   { href: "/facilities", label: "Facilities", icon: <IconCross />, needs: "facility.view" },
+  { href: "/municipalities", label: "Municipalities", icon: <IconPin />, needs: "mission.view" },
   { href: "/personnel", label: "Personnel", icon: <IconUsers />, needs: "personnel.view" },
   { href: "/vehicles", label: "Vehicles", icon: <IconTruck />, needs: "vehicle.view" },
 ];

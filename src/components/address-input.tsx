@@ -26,15 +26,22 @@ export function AddressInput({
   placeholder,
   required,
   className,
+  onValueChange,
 }: {
   name: string;
   defaultValue?: string;
   placeholder?: string;
   required?: boolean;
   className?: string;
+  /** Told of every change, typed or picked. */
+  onValueChange?: (value: string) => void;
 }) {
   const listId = useId();
-  const [value, setValue] = useState(defaultValue);
+  const [value, setText] = useState(defaultValue);
+  const setValue = (text: string) => {
+    setText(text);
+    onValueChange?.(text);
+  };
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);

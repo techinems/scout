@@ -38,7 +38,11 @@ import {
   type PlanInputs,
 } from "@/lib/medplan/plan";
 import { currentTemplateVersion } from "@/lib/medplan/load-template";
+import { emsToFill, hasEms, townOf } from "@/lib/municipality";
+import { townAt } from "@/lib/municipality-store";
+import { loadPlanFields } from "@/lib/medplan/plan-fields";
 import { LocalEmsCard } from "./local-ems";
+import { TownNotesCard } from "./town-notes";
 
 export const metadata: Metadata = { title: "Mission" };
 
@@ -132,6 +136,32 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
   const mapsApiKey = process.env.GOOGLE_MAPS_BROWSER_KEY ?? process.env.GOOGLE_MAPS_API_KEY ?? null;
   const mapView = { ...appConfig.mapCenter, type: appConfig.mapType };
   const mapAnchor = target ? { lat: target.lat, lng: target.lng, label: "TGT" } : null;
+
+  const canGenerate = user.permissions.has("note.generate");
+  const canAddNotes = user.permissions.has("municipality.edit");
+  const town = target ? townOf(target.address) : null;
+  const [townRecord, planFields] = await Promise.all([
+    target ? townAt(target.address) : null,
+    canGenerate ? loadPlanFields(mission.id) : null,
+  ]);
+  const townHasContent = townRecord !== null && (townRecord.notes.length > 0 || hasEms(townRecord.ems));
+
+  const localEms = {
+    missionId: mission.id,
+    localEmsName: mission.localEmsName,
+    localEmsDispatchPhone: mission.localEmsDispatchPhone,
+    localEmsPocName: mission.localEmsPocName,
+    localEmsPocPhone: mission.localEmsPocPhone,
+    stagingName: mission.localEmsStagingName,
+    stagingAddress: mission.localEmsStagingAddress,
+    stagingLat: mission.localEmsStagingLat,
+    stagingLng: mission.localEmsStagingLng,
+  };
+  const directors = {
+    suggested: directorCandidates.filter((p) => isMedconText(p.title)),
+    others: directorCandidates.filter((p) => !isMedconText(p.title)),
+  };
+  const assignable = assignablePersonnel.map((p) => ({ id: p.id, name: p.name, callsign: p.callsign, title: p.title }));
 
   return (
     <div className="space-y-6">
@@ -229,6 +259,19 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
             )}
           </Card>
 
+          {/* What's known about the target's town */}
+          {town && (townHasContent || canAddNotes) && (
+            <TownNotesCard
+              missionId={mission.id}
+              town={townRecord ?? town}
+              record={townRecord}
+              canAddNotes={canAddNotes}
+              canFillEms={
+                canEdit && townRecord !== null && Object.keys(emsToFill(mission, townRecord.ems)).length > 0
+              }
+            />
+          )}
+
           {/* Crews */}
           <Card>
             <CardHeader
@@ -249,12 +292,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
                     >
                       <AssignmentForm
                         missionId={mission.id}
-                        personnel={assignablePersonnel.map((p) => ({
-                          id: p.id,
-                          name: p.name,
-                          callsign: p.callsign,
-                          title: p.title,
-                        }))}
+                        personnel={assignable}
                         crews={crewOptions}
                       />
                     </Modal>
@@ -372,8 +410,8 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
                     <span className="ml-auto">
                       <MedicalDirectorPicker
                         missionId={mission.id}
-                        suggested={directorCandidates.filter((p) => isMedconText(p.title))}
-                        others={directorCandidates.filter((p) => !isMedconText(p.title))}
+                        suggested={directors.suggested}
+                        others={directors.others}
                       />
                     </span>
                   )}
@@ -430,17 +468,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
             mapsApiKey={mapsApiKey}
             mapView={mapView}
             anchor={mapAnchor}
-            data={{
-              missionId: mission.id,
-              localEmsName: mission.localEmsName,
-              localEmsDispatchPhone: mission.localEmsDispatchPhone,
-              localEmsPocName: mission.localEmsPocName,
-              localEmsPocPhone: mission.localEmsPocPhone,
-              stagingName: mission.localEmsStagingName,
-              stagingAddress: mission.localEmsStagingAddress,
-              stagingLat: mission.localEmsStagingLat,
-              stagingLng: mission.localEmsStagingLng,
-            }}
+            data={localEms}
           />
 
           {/* Med plan */}
@@ -448,7 +476,23 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
             missionId={mission.id}
             target={target ? { label: target.label, address: target.address } : null}
             goTime={mission.goTime?.toISOString() ?? null}
-            canGenerate={user.permissions.has("note.generate")}
+            canGenerate={canGenerate}
+            blankCount={planFields?.blank.length ?? 0}
+            checklistForms={
+              canEdit && canGenerate
+                ? {
+                    mapsApiKey,
+                    mapView,
+                    anchor: mapAnchor,
+                    localEms,
+                    vehicles: missionVehicleOptions,
+                    crews: crewOptions,
+                    personnel: assignable,
+                    directors,
+                    timezoneLabel: timezoneLong(),
+                  }
+                : null
+            }
             initialPicker={planPicker}
             templateStale={templateStale}
             planOutdated={planOutdated}

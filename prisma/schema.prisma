@@ -43,6 +43,7 @@ model User {
   personnel         Personnel?
   pushSubscriptions PushSubscription[]
   statusEvents      CrewStatusEvent[]
+  municipalityNotes MunicipalityNote[]
 
   @@index([mergedIntoId])
 }
@@ -119,6 +120,42 @@ model AuditEvent {
 
   @@index([targetId, createdAt])
   @@index([createdAt])
+}
+
+// ─── Municipalities ─────────────────────────────────────────────────
+
+/// A town missions go to, and what the team knows about it. Shown when a
+/// target address is in it.
+model Municipality {
+  id        String   @id @default(cuid())
+  name      String
+  /// Two letters, e.g. "MA".
+  state     String
+  /// Normalized name and state: how a target's address finds it. See townKey.
+  key       String   @unique
+  createdAt DateTime @default(now())
+
+  /// Offered for a mission's Local EMS details.
+  localEmsName          String @default("")
+  localEmsDispatchPhone String @default("")
+  localEmsPocName       String @default("")
+  localEmsPocPhone      String @default("")
+
+  notes MunicipalityNote[]
+}
+
+model MunicipalityNote {
+  id             String   @id @default(cuid())
+  municipalityId String
+  text           String
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  municipality Municipality @relation(fields: [municipalityId], references: [id], onDelete: Cascade)
+  createdBy    User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([municipalityId])
 }
 
 // ─── Facilities ─────────────────────────────────────────────────────
@@ -205,6 +242,9 @@ model Mission {
   /// Med plan facility picks: { [categoryId]: facilityId | "none" }.
   /// Categories without an entry use the closest facility.
   facilityChoices Json @default("{}")
+  /// Med plan fields someone chose to leave blank, so generating doesn't ask
+  /// again. Ids from src/lib/medplan/fields.ts.
+  planBlanks      String[] @default([])
   createdById String?
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt

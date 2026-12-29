@@ -85,6 +85,7 @@ export const TEMPLATE_VARIABLES: { section: string; items: { name: string; doc: 
       },
       { name: "targetAddress", doc: "Target location address" },
       { name: "comms", doc: "Comms/channels from mission settings (one per line)" },
+      { name: "townNotes", doc: "Saved notes for the target's municipality (one per line)" },
       { name: "trafficNote", doc: '"drive from TGT @ go-time" or the straight-line fallback note' },
       { name: "generatedAt", doc: "Timestamp of generation" },
       { name: "generatedBy", doc: "Name of the generating user" },
