@@ -4,11 +4,12 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { assertPermission } from "@/lib/auth/current-user";
-import { driveMatrix, haversineMeters } from "@/lib/google/routes";
+import { haversineMeters } from "@/lib/google/routes";
 import { appConfig } from "@/lib/app-config";
 import { medconPeople } from "@/lib/medcon";
 import { townAt } from "@/lib/municipality-store";
 import { loadPlanFields, type PlanFields } from "@/lib/medplan/plan-fields";
+import { parseRoutes, planRoutes } from "@/lib/medplan/plan-routes";
 import { displayAddress } from "@/lib/address";
 import {
   formatGoDate,
@@ -75,7 +76,8 @@ async function render(snapshot: PlanSnapshot, choices: FacilityChoices) {
  * request→landing estimate (launch + straight-line flight to the LZ, or the
  * target if there's no LZ). Each category lists the closest facility unless
  * the mission has a saved pick; the snapshot lets the user switch picks
- * without re-routing.
+ * without re-routing. Regenerating reuses the last plan's drive times unless
+ * the target, staging or go-time has changed significantly.
  *
  * `leaveBlank` names missing fields the user has decided not to fill in, so
  * they aren't asked about on this mission again.
@@ -97,6 +99,7 @@ export async function generateFacilityPlan(missionId: string, leaveBlank: string
       assignments: { include: { personnel: true } },
       vehicles: { include: { vehicle: true } },
       medicalDirectors: { include: { personnel: true }, orderBy: { createdAt: "asc" } },
+      notes: { orderBy: { generatedAt: "desc" }, take: 1, select: { params: true } },
     },
   });
   if (!mission) return { ok: false, error: "Mission not found." };
@@ -113,11 +116,16 @@ export async function generateFacilityPlan(missionId: string, leaveBlank: string
 
   let matrix;
   try {
-    matrix = await driveMatrix(
-      { lat: target.lat, lng: target.lng },
-      facilities.map((f) => ({ lat: f.lat, lng: f.lng })),
-      mission.goTime,
-    );
+    matrix = await planRoutes({
+      saved: parseRoutes(mission.notes[0]?.params),
+      target: { lat: target.lat, lng: target.lng },
+      goTime: mission.goTime,
+      facilities: facilities.map((f) => ({ lat: f.lat, lng: f.lng })),
+      staging:
+        mission.localEmsStagingLat !== null && mission.localEmsStagingLng !== null
+          ? { lat: mission.localEmsStagingLat, lng: mission.localEmsStagingLng }
+          : null,
+    });
   } catch (err) {
     console.error("Route matrix failed:", err);
     return { ok: false, error: "Routing service failed — try again shortly." };
@@ -156,8 +164,8 @@ export async function generateFacilityPlan(missionId: string, leaveBlank: string
 
   type Scored = { candidate: Candidate; durationMin: number | null; distanceMeters: number; airTotal: number };
   const scored = new Map<string, Scored>();
-  for (const leg of matrix.legs) {
-    const f = facilities[leg.destinationIndex];
+  for (const [i, leg] of matrix.legs.entries()) {
+    const f = facilities[i];
     let air = "";
     let airMin = "";
     let airTotal = Infinity;
@@ -252,23 +260,12 @@ export async function generateFacilityPlan(missionId: string, leaveBlank: string
   // ── Local EMS ──
   // Staging ETA to target, traffic-aware when routable.
   let localEmsStagingEta = "";
-  if (mission.localEmsStagingLat !== null && mission.localEmsStagingLng !== null) {
-    try {
-      const stagingMatrix = await driveMatrix(
-        { lat: mission.localEmsStagingLat, lng: mission.localEmsStagingLng },
-        [{ lat: target.lat, lng: target.lng }],
-        mission.goTime,
-      );
-      const leg = stagingMatrix.legs[0];
-      if (leg) {
-        localEmsStagingEta =
-          leg.durationMin !== null
-            ? `${minutesToHuman(leg.durationMin)} / ${formatDistance(leg.distanceMeters)} to TGT`
-            : `${formatDistance(leg.distanceMeters)} direct to TGT`;
-      }
-    } catch (err) {
-      console.error("Local EMS staging ETA failed:", err);
-    }
+  if (matrix.staging) {
+    const { durationMin, distanceMeters } = matrix.staging;
+    localEmsStagingEta =
+      durationMin !== null
+        ? `${minutesToHuman(durationMin)} / ${formatDistance(distanceMeters)} to TGT`
+        : `${formatDistance(distanceMeters)} direct to TGT`;
   }
   const stagingAddress = displayAddress(mission.localEmsStagingAddress);
   const stagingName = mission.localEmsStagingName;
@@ -351,6 +348,7 @@ export async function generateFacilityPlan(missionId: string, leaveBlank: string
         inputs: planInputs(mission),
         departureTime: mission.goTime?.toISOString() ?? null,
         trafficAware: matrix.trafficAware,
+        routes: matrix.routes,
         facilityCount: facilities.length,
         templateVersion,
         // Template values are JSON-safe (strings, numbers, booleans, arrays, objects).

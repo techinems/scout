@@ -49,7 +49,7 @@ export function FacilityPlan({
   const [note, setNote] = useState<string | null>(latestNote?.content ?? null);
   const [picker, setPicker] = useState<PickerCategory[] | null>(initialPicker);
   const [stale, setStale] = useState(templateStale);
-  // Only a full regenerate re-routes; picks and template refreshes reuse the old times.
+  // Only regenerating takes these into account; picks and template refreshes reuse the old plan.
   const [outdated, setOutdated] = useState(planOutdated);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -174,7 +174,7 @@ export function FacilityPlan({
         {outdated && note && (
           <div className="mb-3 flex flex-wrap items-center gap-2 rounded-(--radius-control) border border-danger/40 bg-danger-soft px-3 py-2 text-[12px] text-danger">
             <span className="flex-1">
-              The target, LZ, staging or go-time changed after this plan was made — its times are out of date.
+              The target, LZ, staging or go-time changed after this plan was made. Regenerate to update it.
             </span>
             {canGenerate && (
               <Button variant="outline" size="sm" disabled={pending} onClick={() => start()}>

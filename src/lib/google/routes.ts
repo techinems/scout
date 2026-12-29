@@ -9,6 +9,8 @@ export type RouteLeg = {
   distanceMeters: number;
   /** True when values are straight-line estimates, not routed. */
   estimate: boolean;
+  /** Google answered that no drivable route exists, rather than failing. */
+  noRoute?: boolean;
 };
 
 /**
@@ -87,10 +89,12 @@ export type MatrixElement = {
  */
 export function parseMatrix(rows: MatrixElement[], origin: LatLng, destinations: LatLng[]): RouteLeg[] {
   const routed = new Map<number, RouteLeg>();
+  const noRoute = new Set<number>();
   for (const row of rows) {
     if ((row.originIndex ?? 0) !== 0) continue;
     const index = row.destinationIndex ?? 0;
     if (index < 0 || index >= destinations.length || routed.has(index)) continue;
+    if (row.condition === "ROUTE_NOT_FOUND" && (row.status?.code ?? 0) === 0) noRoute.add(index);
     if (row.condition !== "ROUTE_EXISTS" || (row.status?.code ?? 0) !== 0) continue;
     const seconds = row.duration ? Number.parseFloat(row.duration) : NaN;
     if (!Number.isFinite(seconds)) continue;
@@ -108,6 +112,7 @@ export function parseMatrix(rows: MatrixElement[], origin: LatLng, destinations:
         durationMin: null,
         distanceMeters: haversineMeters(origin, d),
         estimate: true,
+        noRoute: noRoute.has(i),
       },
   );
 }
