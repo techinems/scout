@@ -77,6 +77,7 @@ reviewed from the med plan card. A listed trauma center below Level I is marked
 Regenerating reuses the last plan's drive times instead of calling Google again.
 New ones are fetched when the target or Local EMS staging moves more than
 400 m, the go-time changes by 30 minutes or more, or a facility is added or moved.
+**Refresh times** on the med plan card fetches them on demand.
 
 ## Authentication & authorization
 

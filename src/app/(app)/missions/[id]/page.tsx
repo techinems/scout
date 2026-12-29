@@ -10,7 +10,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Modal } from "@/components/ui/modal";
 import { IconClock, IconPin, IconPlus, IconUsers } from "@/components/icons";
 import { MISSION_STATUS_LABEL, MISSION_STATUS_TONE } from "@/lib/mission-status";
-import { formatClock, formatGoTime, timezoneLong, toDatetimeLocalValue } from "@/lib/format";
+import { formatClock, formatDateTime, formatGoTime, timezoneLong, toDatetimeLocalValue } from "@/lib/format";
 import { CrewStatusButton } from "./crew-status";
 import { LOCATION_KIND_LABEL, LOCATION_KIND_TONE } from "./location-kind";
 import {
@@ -41,6 +41,7 @@ import { currentTemplateVersion } from "@/lib/medplan/load-template";
 import { emsToFill, hasEms, townOf } from "@/lib/municipality";
 import { townAt } from "@/lib/municipality-store";
 import { loadPlanFields } from "@/lib/medplan/plan-fields";
+import { parseRoutes } from "@/lib/medplan/plan-routes";
 import { LocalEmsCard } from "./local-ems";
 import { TownNotesCard } from "./town-notes";
 
@@ -93,6 +94,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
       : !recorded?.origin ||
         `${recorded.origin.lat.toFixed(6)},${recorded.origin.lng.toFixed(6)}` !== nowInputs.target ||
         (recorded.departureTime ?? null) !== nowInputs.goTime;
+  const timesFetchedAt = latestNote ? parseRoutes(latestNote.params)?.fetchedAt : undefined;
   const planSnapshot = latestNote ? parseSnapshot(latestNote.params) : null;
   const planPicker = planSnapshot ? buildPicker(planSnapshot, parseChoices(mission.facilityChoices)) : null;
   const noteTemplateVersion = (latestNote?.params as { templateVersion?: string } | null)?.templateVersion;
@@ -479,6 +481,7 @@ export default async function MissionPage({ params }: { params: Promise<{ id: st
             target={target ? { label: target.label, address: target.address } : null}
             goTime={mission.goTime?.toISOString() ?? null}
             canGenerate={canGenerate}
+            timesFrom={timesFetchedAt ? formatDateTime(new Date(timesFetchedAt)) : null}
             blankCount={planFields?.blank.length ?? 0}
             checklistForms={
               canEdit && canGenerate

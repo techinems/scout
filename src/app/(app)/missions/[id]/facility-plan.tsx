@@ -28,6 +28,7 @@ export function FacilityPlan({
   templateStale,
   planOutdated,
   blankCount,
+  timesFrom,
   checklistForms,
 }: {
   missionId: string;
@@ -43,6 +44,8 @@ export function FacilityPlan({
   planOutdated: boolean;
   /** Fields the template prints that were deliberately left blank. */
   blankCount: number;
+  /** When the drive times were last looked up, if known. */
+  timesFrom: string | null;
   /** For filling in missing fields; null if the user can't edit the mission. */
   checklistForms: ChecklistForms | null;
 }) {
@@ -71,9 +74,9 @@ export function FacilityPlan({
         setError(res.error);
       }
     });
-  const generate = (leaveBlank: string[] = []) =>
+  const generate = (leaveBlank: string[] = [], freshTimes = false) =>
     run(async () => {
-      const res = await generateFacilityPlan(missionId, leaveBlank);
+      const res = await generateFacilityPlan(missionId, leaveBlank, freshTimes);
       if (res.ok) setOutdated(false);
       return res;
     });
@@ -91,8 +94,8 @@ export function FacilityPlan({
   const choose = (categoryId: string, value: string) => run(() => setFacilityChoice(missionId, categoryId, value));
 
   /**
-   * Copy both flavors: text/html carries real <h1>/<h2> headings, which iOS
-   * (Notes, Mail, …) maps onto its Title/Heading paragraph styles on paste;
+   * Copy both flavors: text/html carries headings that Notes turns into its
+   * Title/Heading paragraph styles on paste (see toHtml);
    * text/plain is the fallback for plain-text targets. copyRichText walks a
    * compatibility chain (async clipboard → execCommand → plain writeText) so
    * it also works over plain http, where the modern clipboard API is
@@ -195,6 +198,17 @@ export function FacilityPlan({
           </div>
         )}
 
+        {note && canGenerate && target && (
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <span className="flex-1 text-[12px] text-ink-faint">
+              {timesFrom ? `Drive times from ${timesFrom}` : "Drive times are saved with the plan"}
+            </span>
+            <Button variant="outline" size="sm" disabled={pending} onClick={() => generate([], true)}>
+              Refresh times
+            </Button>
+          </div>
+        )}
+
         {note && picker && picker.length > 0 && (
           <div className="mb-3 space-y-2.5">
             <p className="kicker">Facilities</p>
@@ -253,7 +267,7 @@ export function FacilityPlan({
               </Button>
             </div>
             {copyError && <p className="mt-2 text-[13px] text-danger">{copyError}</p>}
-            <p className="mt-2 text-[11px] text-ink-faint">Paste into iOS Notes — headings keep their styles.</p>
+            <p className="mt-2 text-[11px] text-ink-faint">Paste into Notes — the title and headings keep their styles.</p>
           </>
         )}
       </div>

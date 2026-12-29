@@ -15,6 +15,8 @@ export type SavedRoutes = {
    */
   origin: LatLng;
   goTime: string | null;
+  /** When they were routed (plans from before this was kept lack it). */
+  fetchedAt?: string;
   /** From the target to each facility, found again by its coordinates. */
   legs: SavedLeg[];
   /** From Local EMS staging (the coordinates) to the target. */
@@ -111,6 +113,7 @@ export async function planRoutes({
       ? {
           origin,
           goTime: departure?.toISOString() ?? null,
+          fetchedAt: kept ? kept.fetchedAt : new Date().toISOString(),
           legs: [...keptLegs, ...freshSettled],
           staging: keepStaging ? stagingLeg : null,
         }

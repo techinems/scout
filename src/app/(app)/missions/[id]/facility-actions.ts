@@ -77,12 +77,16 @@ async function render(snapshot: PlanSnapshot, choices: FacilityChoices) {
  * target if there's no LZ). Each category lists the closest facility unless
  * the mission has a saved pick; the snapshot lets the user switch picks
  * without re-routing. Regenerating reuses the last plan's drive times unless
- * the target, staging or go-time has changed significantly.
+ * the target, staging or go-time has changed significantly, or `freshTimes`.
  *
  * `leaveBlank` names missing fields the user has decided not to fill in, so
  * they aren't asked about on this mission again.
  */
-export async function generateFacilityPlan(missionId: string, leaveBlank: string[] = []): Promise<GenerateResult> {
+export async function generateFacilityPlan(
+  missionId: string,
+  leaveBlank: string[] = [],
+  freshTimes = false,
+): Promise<GenerateResult> {
   let user;
   try {
     user = await assertPermission("note.generate");
@@ -117,7 +121,7 @@ export async function generateFacilityPlan(missionId: string, leaveBlank: string
   let matrix;
   try {
     matrix = await planRoutes({
-      saved: parseRoutes(mission.notes[0]?.params),
+      saved: freshTimes ? null : parseRoutes(mission.notes[0]?.params),
       target: { lat: target.lat, lng: target.lng },
       goTime: mission.goTime,
       facilities: facilities.map((f) => ({ lat: f.lat, lng: f.lng })),

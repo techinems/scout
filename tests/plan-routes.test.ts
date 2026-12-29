@@ -49,9 +49,9 @@ const facility = (name: string, lat: number) =>
 const change = (data: object) => db.mission.update({ where: { id: "m" }, data });
 const moveTarget = (lat: number) => db.missionLocation.update({ where: { id: "t" }, data: { lat } });
 const later = (min: number) => new Date(GO.getTime() + min * 60_000);
-async function generate() {
+async function generate(freshTimes = false) {
   calls = [];
-  const res = await generateFacilityPlan("m");
+  const res = await generateFacilityPlan("m", [], freshTimes);
   if (!res.ok) throw new Error(res.error);
   return res.content;
 }
@@ -63,6 +63,16 @@ describe("regenerating a med plan", () => {
     minutes = 99;
     await change({ comms: "STOP1" });
     expect(await generate()).toMatch(/^STOP1 (Near|Far) 10 min .*10 min .* to TGT/);
+    expect(calls).toEqual([]);
+  });
+
+  it("asks again on request, and keeps those times from then on", async () => {
+    await generate();
+    minutes = 25;
+    expect(await generate(true)).toContain("25 min");
+    expect(calls).toEqual([2, 1]);
+    minutes = 99;
+    expect(await generate()).toContain("25 min");
     expect(calls).toEqual([]);
   });
 
